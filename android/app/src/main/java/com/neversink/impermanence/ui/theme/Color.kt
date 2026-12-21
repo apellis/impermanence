@@ -3,7 +3,7 @@ package com.neversink.impermanence.ui.theme
 import androidx.compose.ui.graphics.Color
 
 val Primary = Color(0xFFFF7E5A)
-val OnPrimary = Color(0xFFFFFFFF)
+val OnPrimary = Color(0xFF23120D)
 val Secondary = Color(0xFF218F9E)
 val OnSecondary = Color(0xFFFFFFFF)
 val Background = Color(0xFF101316)

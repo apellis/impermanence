@@ -47,7 +47,7 @@ protocol BellAudioOutput: AnyObject {
     func resumeKeepAlive()
     func stopKeepAlive()
     /// Starts one strike of the sound at `instant` (now, if it has passed).
-    func play(soundId: Int, at instant: Date, now: Date)
+    @discardableResult func play(soundId: Int, at instant: Date, now: Date) -> Bool
     /// Cancels strikes that haven't started yet. Sounding ones play out.
     func cancelNotStarted(now: Date)
     /// After a media-services reset every player is gone.
@@ -74,7 +74,7 @@ struct BellNotificationRequest: Equatable {
 /// Schedules and clears the backup notifications.
 @MainActor
 protocol BellNotificationScheduler: AnyObject {
-    func add(_ request: BellNotificationRequest)
+    func add(_ request: BellNotificationRequest, onFailure: @escaping @MainActor @Sendable () -> Void)
     func removePending(ids: [String])
     /// Synchronous, so it is ordered before any request added afterwards.
     func removeAllPending()
@@ -155,9 +155,13 @@ final class BellEngine: NSObject, ObservableObject {
     private let calendar = Calendar.autoupdatingCurrent
 
     private var handled: Set<String> = []
+    // Scheduled players live in this process only. Never persist a future
+    // playback as already rung, or a relaunch before its deadline skips it.
+    private var queued: [String: Date] = [:]
     private var tickTimer: Timer?
     /// Backup notifications this engine registered: group id -> fire instant.
     private(set) var registeredNotifications: [String: Date] = [:]
+    private var retryAfter: [String: Date] = [:]
     private var criticalAlertsAllowed = false
     private var observers: [NSObjectProtocol] = []
     private var volumeObservation: NSKeyValueObservation?
@@ -290,6 +294,7 @@ final class BellEngine: NSObject, ObservableObject {
     /// Every bell of a finite session has started: stop the machinery but let
     /// the last chimes sound out.
     private func finishNaturally() {
+        queued = [:]
         session = nil
         handled = []
         persistSession()
@@ -330,7 +335,9 @@ final class BellEngine: NSObject, ObservableObject {
             endSession()
             return
         }
-        let window = now.addingTimeInterval(-(ChimePlanner.catchUpLimit + 120))...now.addingTimeInterval(ChimePlanner.notificationHorizon + 60)
+        let horizon = session.isDay ? ChimePlanner.notificationHorizon : 180 * 60
+        let window = now.addingTimeInterval(-(ChimePlanner.catchUpLimit + 120))...now.addingTimeInterval(horizon + 60)
+        settleQueued(at: now)
         let events = session.events(day: day, window: window, calendar: calendar)
         let chimes = DaySchedule.chimes(for: events)
 
@@ -345,14 +352,25 @@ final class BellEngine: NSObject, ObservableObject {
             }
         }
         if !audioInterrupted {
-            let decision = ChimePlanner.decide(chimes: chimes, handled: handled, sessionStart: session.openedAt, now: now)
+            let decision = ChimePlanner.decide(chimes: chimes, handled: handled.union(queued.keys), sessionStart: session.openedAt, now: now)
             if !decision.play.isEmpty {
                 if audio.activate() {
+                    handled.formUnion(decision.handled.subtracting(decision.play.map(\.chime.id)))
                     for playback in decision.play {
-                        removeNotifications(ids: [ChimePlanner.groupID(of: playback.chime)])
-                        audio.play(soundId: playback.chime.soundId, at: playback.playAt, now: now)
+                        let chime = playback.chime
+                        guard audio.play(soundId: chime.soundId, at: playback.playAt, now: now) else {
+                            // Leave the backup intact. Reconcile delivery before retrying.
+                            audioInterrupted = true
+                            lastRecoveryAttempt = now
+                            break
+                        }
+                        if playback.playAt > now {
+                            queued[chime.id] = playback.playAt
+                        } else {
+                            handled.insert(chime.id)
+                            removeNotifications(ids: [ChimePlanner.groupID(of: chime)])
+                        }
                     }
-                    handled.formUnion(decision.handled)
                 } else {
                     // iOS refused the audio session: treat it as an interruption.
                     audioInterrupted = true
@@ -376,7 +394,7 @@ final class BellEngine: NSObject, ObservableObject {
         let finishedAt = audioInterrupted ? now.addingTimeInterval(-(ChimePlanner.catchUpLimit + 5)) : now
         updateLiveActivity(session: session, day: day, now: now)
 
-        if session.isFinished(at: finishedAt, day: day, calendar: calendar) {
+        if queued.isEmpty, session.isFinished(at: finishedAt, day: day, calendar: calendar) {
             finishNaturally()
         }
         updateDebugStatus()
@@ -455,6 +473,7 @@ final class BellEngine: NSObject, ObservableObject {
     func handleInterruption(began: Bool) async {
         guard session != nil else { return }
         if began {
+            cancelQueued()
             audioInterrupted = true
             lastRecoveryAttempt = clock()
             return
@@ -467,6 +486,20 @@ final class BellEngine: NSObject, ObservableObject {
         notifications.removeAllDelivered()
         persistHandled()
         tick()
+    }
+
+    private func settleQueued(at now: Date) {
+        for (id, instant) in queued where instant <= now {
+            handled.insert(id)
+            queued[id] = nil
+        }
+    }
+
+    private func cancelQueued() {
+        let now = clock()
+        settleQueued(at: now)
+        audio.cancelNotStarted(now: now)
+        queued = [:]
     }
 
     private func refreshRoute() {
@@ -493,6 +526,7 @@ final class BellEngine: NSObject, ObservableObject {
     /// Stops ticking and the keep-alive loop and cancels chimes that have not
     /// started yet. Chimes already sounding play out.
     private func stopMachinery() {
+        queued = [:]
         tickTimer?.invalidate()
         tickTimer = nil
         audio.stopKeepAlive()
@@ -503,7 +537,13 @@ final class BellEngine: NSObject, ObservableObject {
 
     private func reconcileNotifications(events: [BellEvent], chimes: [Chime], session: TimingSession, day: Day?, now: Date) {
         guard notificationsAllowed else { return }
-        let desired = ChimePlanner.notificationGroups(chimes: chimes, handled: handled, sessionStart: session.openedAt, now: now)
+        let exclusions = ChimePlanner.backupExclusions(handled: handled, queued: queued, now: now)
+        // Late catch-up strikes are spaced from now, not from the missed deadline.
+        let backups = chimes.map { chime -> Chime in
+            guard let at = queued[chime.id], at != chime.instant else { return chime }
+            return Chime(id: chime.id, eventID: chime.eventID, ringIndex: chime.ringIndex, instant: at, soundId: chime.soundId)
+        }
+        let desired = ChimePlanner.notificationGroups(chimes: backups, handled: exclusions, sessionStart: session.openedAt, now: now)
         let desiredInstants = Dictionary(desired.map { ($0.id, $0.instant) }, uniquingKeysWith: { a, _ in a })
         let stale = registeredNotifications.filter { desiredInstants[$0.key] != $0.value }
         // A backup whose time has come is left alone: iOS may still be about
@@ -521,15 +561,24 @@ final class BellEngine: NSObject, ObservableObject {
         }
         let withoutText = Self.backupsWithoutText
         if withoutText { title = "" }
+        retryAfter = retryAfter.filter { desiredInstants[$0.key] != nil }
         for group in desired where registeredNotifications[group.id] != group.instant {
+            if let retry = retryAfter[group.id], retry > now { continue }
+            retryAfter[group.id] = nil
+            let id = group.id
+            let instant = group.instant
+            registeredNotifications[id] = instant
             let sound = BellCatalog.sound(for: group.soundId).notificationFileName(chimes: group.chimeIDs.count)
             notifications.add(BellNotificationRequest(id: Self.notificationPrefix + group.id,
                                                       title: title,
                                                       body: withoutText ? "" : (eventsByID[group.eventID]?.label ?? "Bell"),
                                                       soundFile: sound,
                                                       critical: criticalAlertsAllowed,
-                                                      fireIn: max(1, group.instant.timeIntervalSince(now))))
-            registeredNotifications[group.id] = group.instant
+                                                      fireIn: max(1, instant.timeIntervalSince(now)))) { [weak self] in
+                guard let self, self.registeredNotifications[id] == instant else { return }
+                self.registeredNotifications[id] = nil
+                self.retryAfter[id] = self.clock().addingTimeInterval(2)
+            }
         }
     }
 
@@ -545,6 +594,7 @@ final class BellEngine: NSObject, ObservableObject {
     /// ones that earlier versions scheduled.
     private func removeAllBellNotifications(includingLegacy: Bool = false) {
         registeredNotifications = [:]
+        retryAfter = [:]
         notifications.removeAllPending()
         notifications.removeAllDelivered()
         if includingLegacy {
@@ -631,6 +681,7 @@ final class BellEngine: NSObject, ObservableObject {
         }
         on(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in
             guard let self, self.session != nil else { return }
+            self.cancelQueued()
             self.audio.reset()
             self.audioInterrupted = !self.audio.activate()
             self.audio.startKeepAlive()
@@ -644,6 +695,7 @@ final class BellEngine: NSObject, ObservableObject {
                      Notification.Name.NSSystemTimeZoneDidChange,
                      Notification.Name.NSSystemClockDidChange] {
             on(name) { [weak self] _ in
+                self?.cancelQueued()
                 NSTimeZone.resetSystemTimeZone()
                 self?.tick()
             }
@@ -778,21 +830,19 @@ final class SystemBellAudio: NSObject, BellAudioOutput, AVAudioPlayerDelegate {
         keepAlivePlayer = nil
     }
 
-    func play(soundId: Int, at instant: Date, now: Date) {
+    @discardableResult func play(soundId: Int, at instant: Date, now: Date) -> Bool {
         guard let url = BellCatalog.sound(for: soundId).url,
               let player = try? AVAudioPlayer(contentsOf: url) else {
             NSLog("BellEngine: missing sound \(soundId)")
-            return
+            return false
         }
         player.delegate = self
-        player.prepareToPlay()
+        guard player.prepareToPlay() else { return false }
         let delay = instant.timeIntervalSince(now)
-        if delay > 0.005 {
-            player.play(atTime: player.deviceCurrentTime + delay)
-        } else {
-            player.play()
-        }
+        let accepted = delay > 0.005 ? player.play(atTime: player.deviceCurrentTime + delay) : player.play()
+        guard accepted else { return false }
         scheduled.append(Scheduled(player: player, playAt: instant))
+        return true
     }
 
     func cancelNotStarted(now: Date) {
@@ -818,7 +868,7 @@ final class SystemBellAudio: NSObject, BellAudioOutput, AVAudioPlayerDelegate {
 final class SystemBellNotifications: BellNotificationScheduler {
     private var center: UNUserNotificationCenter { .current() }
 
-    func add(_ request: BellNotificationRequest) {
+    func add(_ request: BellNotificationRequest, onFailure: @escaping @MainActor @Sendable () -> Void) {
         let content = UNMutableNotificationContent()
         content.title = request.title
         content.body = request.body
@@ -835,7 +885,11 @@ final class SystemBellNotifications: BellNotificationScheduler {
             content.interruptionLevel = .timeSensitive
         }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: request.fireIn, repeats: false)
-        center.add(UNNotificationRequest(identifier: request.id, content: content, trigger: trigger))
+        center.add(UNNotificationRequest(identifier: request.id, content: content, trigger: trigger)) { error in
+            guard let error else { return }
+            NSLog("BellEngine: backup registration failed: %@", error.localizedDescription)
+            Task { @MainActor in onFailure() }
+        }
     }
 
     func removePending(ids: [String]) {

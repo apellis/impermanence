@@ -12,7 +12,14 @@ class DayStore: ObservableObject {
     @Published var days: [Day] = []
     /// A saved days file that couldn't be read. It is kept, untouched, so the
     /// user can save it somewhere; the app starts with an empty list.
-    @Published var unreadableFile: URL?
+    @Published private(set) var unreadableFile: URL?
+    @Published private(set) var recoveryCopy: URL?
+    private static let recoveryKey = "unreadableDaysCopy"
+
+    func didExportRecovery() {
+        UserDefaults.standard.removeObject(forKey: Self.recoveryKey)
+        recoveryCopy = nil
+    }
     private static let defaultDays: [Day] = [Day.openingDay, Day.fullDay]
 
     struct UnreadableDaysError: LocalizedError {
@@ -36,6 +43,10 @@ class DayStore: ObservableObject {
             return
         }
         let fileURL = try Self.fileURL()
+        if let name = UserDefaults.standard.string(forKey: Self.recoveryKey) {
+            let copy = fileURL.deletingLastPathComponent().appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: copy.path) { recoveryCopy = copy }
+        }
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             days = Self.defaultDays
             return
@@ -46,10 +57,19 @@ class DayStore: ObservableObject {
         } catch {
             // Keep the unreadable file under another name before anything can
             // be saved over days.data.
-            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-            let copy = try Self.documents().appendingPathComponent("days-unreadable-\(stamp).data")
-            try? FileManager.default.copyItem(at: fileURL, to: copy)
-            unreadableFile = FileManager.default.fileExists(atPath: copy.path) ? copy : fileURL
+            // Block subsequent writes until there is an independent, readable copy.
+            unreadableFile = fileURL
+            let original = try Data(contentsOf: fileURL)
+            if let existing = recoveryCopy, (try? Data(contentsOf: existing)) == original {
+                unreadableFile = existing
+            } else {
+                let copy = try Self.documents().appendingPathComponent("days-unreadable-\(UUID()).data")
+                try original.write(to: copy, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                guard try Data(contentsOf: copy) == original else { throw CocoaError(.fileWriteUnknown) }
+                UserDefaults.standard.set(copy.lastPathComponent, forKey: Self.recoveryKey)
+                recoveryCopy = copy
+                unreadableFile = copy
+            }
             // `days` stays empty; it isn't assigned, so nothing is saved
             // until the user changes something.
             throw UnreadableDaysError()
@@ -59,8 +79,10 @@ class DayStore: ObservableObject {
     func save(days: [Day]) async throws {
         let data = try JSONEncoder().encode(days)
         let outfile = try Self.fileURL()
+        guard unreadableFile != outfile else { throw CocoaError(.fileWriteNoPermission) }
         // Atomic: a kill mid-write leaves the previous file, never half a file.
         try data.write(to: outfile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        unreadableFile = nil
     }
 
     /// UI tests: the seed days, optionally starting 5 minutes from now so
@@ -162,6 +184,7 @@ enum PortableDayPlanCodec {
         let decoder = JSONDecoder()
 
         if let envelope = try? decoder.decode(FileEnvelope.self, from: data) {
+            guard envelope.version == currentVersion else { throw ImportError.unreadable }
             return envelope.days.map { portable in
                 Day(
                     id: UUID(uuidString: portable.id) ?? UUID(),

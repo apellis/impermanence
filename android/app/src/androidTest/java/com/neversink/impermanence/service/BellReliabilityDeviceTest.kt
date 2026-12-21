@@ -118,7 +118,7 @@ class BellReliabilityDeviceTest {
                 assertTrue("bell was ${actual - want} ms off", actual - want in -1_000L..5_000L)
             }
         }
-        assertEquals(listOf("rang", "rang", "rang"), RingLog(context).entries().map { it.outcome })
+        assertEquals(listOf("requested", "requested", "requested"), RingLog(context).entries().map { it.outcome })
     }
 
     @Test

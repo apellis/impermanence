@@ -97,7 +97,7 @@ fun DaysScreen(
             start = 16.dp,
             end = 16.dp
         )
-        DaysList(
+        if (!uiState.isLoading) DaysList(
             days = uiState.days,
             use24HourClock = uiState.use24HourClock,
             contentPadding = contentPadding,

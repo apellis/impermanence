@@ -401,6 +401,16 @@ enum ChimePlanner {
         let playAt: Date
     }
 
+    // A queued AVAudioPlayer can disappear with the process. Leave the backup
+    // in place until the last tick with margin for timer tolerance and removal.
+    static let handoffLead: TimeInterval = 0.35
+
+    static func backupExclusions(handled: Set<String>, queued: [String: Date], now: Date) -> Set<String> {
+        handled.union(queued.compactMap { id, at in
+            at.timeIntervalSince(now) <= handoffLead ? id : nil
+        })
+    }
+
     struct Decision: Equatable {
         var play: [Playback] = []
         /// Chimes that are now handled: played, or skipped as too late.
@@ -494,7 +504,7 @@ enum ChimePlanner {
                 .filter { !handled.contains($0.id) && $0.instant >= sessionStart }
                 .sorted { $0.ringIndex < $1.ringIndex }
             guard let first = open.first,
-                  first.instant > now, first.instant <= horizon else { continue }
+                  first.instant > now, first.instant <= horizon || first.eventID == "quicksit.end" else { continue }
             groups.append(NotificationGroup(id: id, eventID: first.eventID, instant: first.instant,
                                             chimeIDs: open.map(\.id), soundId: first.soundId))
         }

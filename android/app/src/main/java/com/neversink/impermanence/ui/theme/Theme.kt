@@ -22,8 +22,8 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Primary,
-    onPrimary = OnPrimary,
+    primary = androidx.compose.ui.graphics.Color(0xFFA6381B),
+    onPrimary = androidx.compose.ui.graphics.Color.White,
     secondary = Secondary,
     onSecondary = OnSecondary
 )

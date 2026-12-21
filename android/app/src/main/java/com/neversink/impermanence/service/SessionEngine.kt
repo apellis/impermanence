@@ -96,8 +96,7 @@ object SessionEngine {
         store.save(session)
         _session.value = session
         val startBell = Bell(soundId = soundId, numRings = startChimes).sanitized()
-        bellOutput.ring(context, startBell)
-        RingLog(context).add(RingLog.Entry(nowMillis, "quick-sit/start", nowMillis, "rang", Trigger.START.name))
+        requestBell(context, SessionPlanner.Ring("quick-sit/start", startBell, nowMillis), nowMillis, Trigger.START)
         processLocked(context, store, Trigger.START, allowServiceStart = true)
     }
 
@@ -144,16 +143,12 @@ object SessionEngine {
         result.skippedKeys.forEach { key ->
             log.add(RingLog.Entry(nowMillis, key, -1, "skipped-late", trigger.name))
         }
-        result.ring?.let { ring ->
-            runCatching { bellOutput.ring(context, ring.bell) }
-                .onFailure { Log.e(LOG_TAG, "Bell output failed for ${ring.key}", it) }
-            log.add(RingLog.Entry(nowMillis, ring.key, ring.scheduledAtMillis, "rang", trigger.name))
-        }
+        result.ring?.let { requestBell(context, it, nowMillis, trigger) }
         val next = result.nextWakeMillis
         if (next != null) {
             if (store.scheduledAlarmMillis != next || trigger != Trigger.SERVICE_TICK) {
                 _alarmMode.value = BellAlarmScheduler.schedule(context, next)
-                store.scheduledAlarmMillis = next
+                store.scheduledAlarmMillis = if (_alarmMode.value == null) 0L else next
             }
         } else {
             BellAlarmScheduler.cancel(context)
@@ -165,6 +160,18 @@ object SessionEngine {
             result.session == null -> serviceController.stop(context)
             allowServiceStart -> serviceController.ensureRunning(context)
         }
+    }
+
+    private fun requestBell(context: Context, ring: SessionPlanner.Ring, now: Long, trigger: Trigger) {
+        // MediaPlayer runs asynchronously. A successful request does not prove audible output.
+        val outcome = try {
+            bellOutput.ring(context, ring.bell)
+            "requested"
+        } catch (failure: Exception) {
+            Log.e(LOG_TAG, "Bell output failed for ${ring.key}", failure)
+            "failed"
+        }
+        RingLog(context).add(RingLog.Entry(now, ring.key, ring.scheduledAtMillis, outcome, trigger.name))
     }
 
     private fun endInternal(context: Context, store: SessionStore, reason: EndReason) {

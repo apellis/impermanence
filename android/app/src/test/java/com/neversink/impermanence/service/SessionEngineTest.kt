@@ -91,6 +91,18 @@ class SessionEngineTest {
         SessionEngine.end(context, SessionEngine.EndReason.LEFT_SCREEN)
     }
 
+    @Test
+    fun rejectedStartStillSchedulesTheEnd() {
+        now = at(7, 0)
+        SessionEngine.bellOutput = object : BellOutput {
+            override fun ring(context: Context, bell: Bell) = error("Output unavailable")
+            override fun cancelPending() {}
+        }
+        SessionEngine.startQuickSit(context, 60_000L, 0, 1, 1)
+        assertEquals("failed", RingLog(context).entries().single().outcome)
+        assertEquals(now + 60_000L, nextAlarmClockMillis())
+    }
+
     private fun nextAlarmClockMillis(): Long? = alarmManager.nextAlarmClock?.triggerTime
 
     private fun scheduledAlarmCount(): Int = shadowOf(alarmManager).scheduledAlarms.size
@@ -129,7 +141,7 @@ class SessionEngineTest {
         assertNull(SessionEngine.nextWakeMillis.value)
         // The completed day stays on screen, but nothing more is scheduled.
         assertNotNull(SessionEngine.session.value)
-        assertEquals(listOf("rang", "rang", "rang"), RingLog(context).entries().map { it.outcome })
+        assertEquals(listOf("requested", "requested", "requested"), RingLog(context).entries().map { it.outcome })
     }
 
     @Test

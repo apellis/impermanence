@@ -71,7 +71,9 @@ it should and never when it shouldn't.
   alarm) never rings again.
 - **Clock or time-zone changes** recompute the schedule immediately. Wall-clock
   times follow the new zone, and events keep their identity, so nothing rings
-  twice.
+  twice. Android saves the last handled boundary within the occurrence,
+  including boundaries already past when the session opened. The active day
+  uses the planner's next wake, including tomorrow's first bell when looping.
 
 ### 1.3 Quick Sit
 
@@ -85,6 +87,8 @@ it should and never when it shouldn't.
   can't be swiped down.
 - While it runs, the screen shows a live "Time remaining" countdown
   (`HH:MM:SS`) and progress ring. There is no "Ends around" time.
+  On Android the countdown and Cancel come first. Cancelling restores
+  the setup. Rotation preserves both the setup and the running timer.
 - When the sit completes, the screen closes and the end chimes ring out.
 - It resumes after the system ends the process, like a day session.
 
@@ -101,7 +105,14 @@ it should and never when it shouldn't.
     use more power, plugged in or not.
 - Bells are **just sounds**. They don't fill the notification list.
   Android's only notification is the ongoing timer notification, with Stop.
-  iOS keeps a backup notification for each bell in the next 2 hours. It
+  Permission is requested when the person opts into timer controls. The
+  in-process player and a separate wake-up alarm share one persisted queue
+  for later strikes within the same boot. Stop clears that queue. A local
+  log distinguishes playback requests from synchronous failures.
+  iOS keeps backup notifications for the next 2 hours of a day and for the
+  end of a Quick Sit, even a 3-hour sit. Future playback remains queued
+  until its deadline. A backup is withdrawn in the last 350 ms before
+  accepted playback, and failed registrations are retried. A backup
   fires only if iOS has stopped the app or holds its audio (for example during
   a phone call, when iOS's own notification sound is the only way a bell can
   sound), plays only its sound when the app is in front, and is cleared from
@@ -126,18 +137,18 @@ meaning. Layout and navigation follow each platform's conventions.
 | Area | Expected behavior |
 | --- | --- |
 | Seed data | First launch creates "Opening Day" (18:00, 5 segments, orange) and "Full Day" (07:00, 22 segments, poppy). |
-| Days list | Shows each day's name and time range in its theme color; reorder and delete. Deleting removes the day at once and shows "“<name>” deleted" with Undo for 5 seconds (longer with a screen reader); Undo puts it back in the same place. An empty list says "No days yet. Tap New Day to begin." |
+| Days list | Shows each day's name and time range in its theme color; reorder and delete. Deleting removes the day at once and shows "“<name>” deleted" with Undo for 5 seconds (longer with a screen reader); Undo puts it back in the same place. After loading, an empty list says "No days yet. Tap New Day to begin." |
 | Day detail | Start time and end time, theme, segments with times and chime counts, "Start or Resume Day", Edit. |
 | Active day | An "End Day" button ends timing, like leaving the screen. Ending is cheap: bells are tied to clock times, so starting the same day again resumes it with no confirmation. Status (Empty, Day queued, Now, Complete), current segment, time remaining, next bell time, schedule with the current segment highlighted, manual bell ("Ring now", sound, chimes). |
-| Editing | Name, start time, theme, default bell (which also sets the start and manual bells), segments (name, duration as minutes and seconds, custom or default bell; move by touch-and-hold drag, or with the screen reader's "Move up" and "Move down"; duplicate, placed right after the original; delete, which shows "“<name>” deleted", or "Segment deleted" for an unnamed one, with Undo for 5 seconds, putting it back in the same position). New segments: 15 min. A day needs a name and at least one segment; Add/Done stay disabled until it has both. Leaving the editor with unsaved changes asks "Discard changes?" first. |
+| Editing | Name, start time, theme, default bell (which also sets the start and manual bells), segments (name, duration as minutes and seconds, custom or default bell; move by touch-and-hold drag, or with the screen reader's "Move up" and "Move down"; duplicate, placed right after the original; delete, which shows "“<name>” deleted", or "Segment deleted" for an unnamed one, with Undo for 5 seconds, putting it back in the same position). New segments: 15 min. A day needs a name and at least one segment; Add/Done stay disabled until it has both. On Android, rotating the device preserves the day draft. Leaving the editor with unsaved changes asks "Discard changes?" first. |
 | Lock screen | While a day is queued or running, the lock screen shows the day's name, the current segment (or "Day queued") and a live countdown to the next bell (or to the start), updated when the segment changes. A Quick Sit shows "Quick Sit" and "Time remaining". It disappears as soon as timing ends. Display only: bells never depend on it. iOS: a Live Activity, also in the Dynamic Island (iOS 16.2 and later). Android: the ongoing notification. |
 | Settings | 24-hour clock (off), Loop days at midnight (on), Keep screen awake during active day (on), Import/Export Days. |
 | Keep screen awake | While a day is queued or running, if the setting is on. |
-| Import/export | Import first asks "Replace all days?", because it replaces every day. JSON `{ "version": 1, "days": [ ... ] }` with integer seconds (see `docs/fixtures/*.json` `day` for one day). File name `impermanence-days-YYYY-MM-DD.json`. Import also accepts the iOS native array. Unknown themes become teal; bells are clamped to valid values. |
+| Import/export | Choose a file, validate it, then ask "Replace all days?" with the current and incoming day counts. Reject unsupported versions, empty plans, days without segments and missing timing information. Report success only after saving. JSON `{ "version": 1, "days": [ ... ] }` with integer seconds (see `docs/fixtures/*.json` `day` for one day). File name `impermanence-days-YYYY-MM-DD.json`. Import also accepts the iOS native array. Unknown themes become teal; bells are clamped to valid values. |
 | Themes | 16 named colors. Text is black, except white on indigo, magenta, navy, oxblood and purple. |
 | Time display | `h:mm AM` or `HH:mm`; a time that isn't on a whole minute adds seconds (`7:15:30 AM` or `07:15:30`). Countdowns are `HH:MM:SS`. |
 | Backup | The OS backup keeps days and settings; a running session and the bell log are never restored onto another device. |
-| Unreadable days file | If the saved days can't be read, the app starts with an empty list but keeps a copy of the file and offers to save it, so nothing is lost. |
+| Unreadable days file | Preserve and verify a copy before allowing the unreadable original to be replaced. Offer to save it. If export is cancelled or fails, keep the copy available in Settings under Recover Saved Days. |
 
 When a behavior changes on one platform, update this file in the same PR,
 and track the matching change for the other platform.

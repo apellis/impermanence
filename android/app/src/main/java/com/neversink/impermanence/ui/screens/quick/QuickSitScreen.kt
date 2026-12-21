@@ -37,6 +37,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +53,6 @@ import com.neversink.impermanence.domain.session.TimingSession
 import com.neversink.impermanence.service.SessionEngine
 import com.neversink.impermanence.ui.components.BellHealthBanner
 import com.neversink.impermanence.ui.components.HeadphonesIndicator
-import com.neversink.impermanence.ui.components.RequestNotificationPermission
 import com.neversink.impermanence.util.LaunchedWhileStarted
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
@@ -65,16 +68,14 @@ fun QuickSitScreen(
     val quickSit = session as? TimingSession.QuickSitSession
     val isRunning = quickSit != null
 
-    var minutes by remember { mutableStateOf(15) }
-    var selectedBellId by remember { mutableStateOf(BellCatalog.defaultSound.id) }
-    var startChimes by remember { mutableStateOf(1) }
-    var endChimes by remember { mutableStateOf(1) }
+    var minutes by rememberSaveable { mutableStateOf(15) }
+    var selectedBellId by rememberSaveable { mutableStateOf(BellCatalog.defaultSound.id) }
+    var startChimes by rememberSaveable { mutableStateOf(1) }
+    var endChimes by rememberSaveable { mutableStateOf(1) }
     var nowMillis by remember { mutableStateOf(SessionEngine.now()) }
     // The session id this screen started or resumed; when it goes away (end bell rang, or Stop in the
     // notification), the sit is over and the screen closes, like the iOS sheet.
     var ownSessionId by remember { mutableStateOf(quickSit?.sessionId) }
-
-    RequestNotificationPermission()
 
     LaunchedEffect(session) {
         val current = session as? TimingSession.QuickSitSession
@@ -125,6 +126,8 @@ fun QuickSitScreen(
         )
     }
 
+    val setupScroll = rememberScrollState()
+    val timerScroll = rememberScrollState()
     Scaffold(
         topBar = {
             TopAppBar(
@@ -146,51 +149,51 @@ fun QuickSitScreen(
                 .padding(padding)
                 .padding(16.dp)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(if (isRunning) timerScroll else setupScroll),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            BellHealthBanner()
-
-            DurationSection(
-                minutes = minutes,
-                isRunning = isRunning,
-                onChange = { minutes = it.coerceIn(1, 180) },
-                onStart = {
-                    if (isRunning) stopTimer() else startTimer()
-                }
-            )
-
-            BellSection(
-                selectedBellId = selectedBellId,
-                startChimes = startChimes,
-                endChimes = endChimes,
-                isRunning = isRunning,
-                onSelectedBellChange = { selectedBellId = it },
-                onStartChimesChange = { startChimes = it.coerceIn(1, 12) },
-                onEndChimesChange = { endChimes = it.coerceIn(1, 12) }
-            )
-
             if (isRunning) {
                 ProgressSection(totalSeconds = totalSeconds, secondsRemaining = secondsRemaining)
+                OutlinedButton(onClick = ::stopTimer, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Icon(imageVector = Icons.Default.Stop, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Cancel")
+                }
+                BellHealthBanner()
+            } else {
+                BellHealthBanner()
+                DurationSection(
+                    minutes = minutes,
+                    onChange = { minutes = it.coerceIn(1, 180) },
+                    onStart = ::startTimer
+                )
+                BellSection(
+                    selectedBellId = selectedBellId,
+                    startChimes = startChimes,
+                    endChimes = endChimes,
+                    onSelectedBellChange = { selectedBellId = it },
+                    onStartChimesChange = { startChimes = it.coerceIn(1, 12) },
+                    onEndChimesChange = { endChimes = it.coerceIn(1, 12) }
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DurationSection(
     minutes: Int,
-    isRunning: Boolean,
     onChange: (Int) -> Unit,
     onStart: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Duration", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Duration · $minutes min", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(-5, -1, +1, +5).forEach { delta ->
                 OutlinedButton(
-                    onClick = { if (!isRunning) onChange(minutes + delta) },
-                    enabled = !isRunning,
+                    onClick = { onChange(minutes + delta) },
+                    enabled = if (delta > 0) minutes < 180 else minutes > 1,
                     modifier = Modifier.semantics {
                         contentDescription = if (delta > 0) "Add $delta minutes" else "Subtract ${-delta} minutes"
                     }
@@ -198,16 +201,17 @@ private fun DurationSection(
                     Text(if (delta > 0) "+$delta" else "$delta")
                 }
             }
-            Text("${minutes} min", modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val presets = listOf(5, 10, 15, 20, 30, 45, 60, 75, 90)
             items(presets.size) { index ->
                 val preset = presets[index]
                 AssistChip(
-                    onClick = { if (!isRunning) onChange(preset) },
-                    enabled = !isRunning,
-                    modifier = Modifier.semantics { contentDescription = "Set quick sit to $preset minutes" },
+                    onClick = { onChange(preset) },
+                    modifier = Modifier.semantics {
+                        selected = minutes == preset
+                        contentDescription = "Set quick sit to $preset minutes"
+                    },
                     label = { Text("${preset} min") },
                     colors = AssistChipDefaults.assistChipColors(
                         containerColor = if (minutes == preset) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
@@ -216,19 +220,10 @@ private fun DurationSection(
                 )
             }
         }
-        // Start is the screen's main action (filled); Cancel is secondary (outlined).
-        if (isRunning) {
-            OutlinedButton(onClick = onStart) {
-                Icon(imageVector = Icons.Default.Stop, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Cancel")
-            }
-        } else {
-            Button(onClick = onStart) {
-                Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Start")
-            }
+        Button(onClick = onStart) {
+            Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Start")
         }
     }
 }
@@ -238,7 +233,6 @@ private fun BellSection(
     selectedBellId: Int,
     startChimes: Int,
     endChimes: Int,
-    isRunning: Boolean,
     onSelectedBellChange: (Int) -> Unit,
     onStartChimesChange: (Int) -> Unit,
     onEndChimesChange: (Int) -> Unit
@@ -250,8 +244,8 @@ private fun BellSection(
             items(bellOptions.size) { index ->
                 val sound = bellOptions[index]
                 AssistChip(
-                    onClick = { if (!isRunning) onSelectedBellChange(sound.id) },
-                    enabled = !isRunning,
+                    onClick = { onSelectedBellChange(sound.id) },
+                    modifier = Modifier.semantics { selected = selectedBellId == sound.id },
                     label = { Text(sound.name) },
                     colors = AssistChipDefaults.assistChipColors(
                         containerColor = if (selectedBellId == sound.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
@@ -260,24 +254,25 @@ private fun BellSection(
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Start chimes: $startChimes")
-            OutlinedButton(onClick = { if (!isRunning) onStartChimesChange(startChimes - 1) }, enabled = !isRunning && startChimes > 1) {
-                Text("-1")
-            }
-            OutlinedButton(onClick = { if (!isRunning) onStartChimesChange(startChimes + 1) }, enabled = !isRunning && startChimes < 12) {
-                Text("+1")
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("End chimes: $endChimes")
-            OutlinedButton(onClick = { if (!isRunning) onEndChimesChange(endChimes - 1) }, enabled = !isRunning && endChimes > 1) {
-                Text("-1")
-            }
-            OutlinedButton(onClick = { if (!isRunning) onEndChimesChange(endChimes + 1) }, enabled = !isRunning && endChimes < 12) {
-                Text("+1")
-            }
-        }
+        ChimeCount("Start", startChimes, onStartChimesChange)
+        ChimeCount("End", endChimes, onEndChimesChange)
+    }
+}
+
+@Composable
+private fun ChimeCount(label: String, count: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$label chimes: $count", modifier = Modifier.weight(1f))
+        OutlinedButton(
+            onClick = { onChange(count - 1) },
+            enabled = count > 1,
+            modifier = Modifier.semantics { contentDescription = "Decrease ${label.lowercase()} chimes" }
+        ) { Text("−1") }
+        OutlinedButton(
+            onClick = { onChange(count + 1) },
+            enabled = count < 12,
+            modifier = Modifier.semantics { contentDescription = "Increase ${label.lowercase()} chimes" }
+        ) { Text("+1") }
     }
 }
 

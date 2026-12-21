@@ -38,6 +38,7 @@ struct ImpermanenceApp : App {
     var body: some Scene {
         WindowGroup {
             DaysView(days: $store.days, saveAction: saveDays)
+                .environmentObject(store)
                 .task {
                     await loadDays()
                 }
@@ -66,7 +67,12 @@ struct ImpermanenceApp : App {
                 .fileExporter(isPresented: $isExportingUnreadableFile,
                               document: RawFileDocument(url: store.unreadableFile),
                               contentType: .data,
-                              defaultFilename: "impermanence-unreadable-days") { _ in }
+                              defaultFilename: "impermanence-unreadable-days") { result in
+                    switch result {
+                    case .success: store.didExportRecovery()
+                    case .failure(let error): persistenceErrorMessage = error.localizedDescription
+                    }
+                }
         }
     }
 
@@ -119,17 +125,22 @@ struct ImpermanenceApp : App {
 /// The bytes of a file, for "Save a Copy" of an unreadable days file.
 struct RawFileDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.data] }
-    var data: Data
+    private let source: URL?
+    private let data: Data?
 
     init(url: URL?) {
-        data = url.flatMap { try? Data(contentsOf: $0) } ?? Data()
+        source = url
+        data = nil
     }
 
     init(configuration: ReadConfiguration) throws {
-        data = configuration.file.regularFileContents ?? Data()
+        source = nil
+        data = configuration.file.regularFileContents
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: data)
+        if let source { return FileWrapper(regularFileWithContents: try Data(contentsOf: source)) }
+        guard let data else { throw CocoaError(.fileReadCorruptFile) }
+        return FileWrapper(regularFileWithContents: data)
     }
 }

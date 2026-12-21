@@ -1,6 +1,8 @@
 package com.neversink.impermanence.domain.session
 
 import com.neversink.impermanence.domain.timer.DaySchedule
+import com.neversink.impermanence.domain.audio.PendingChimes
+import kotlinx.serialization.json.Json
 import com.neversink.impermanence.model.Bell
 import com.neversink.impermanence.model.Day
 import org.junit.Assert.assertEquals
@@ -19,6 +21,28 @@ import java.time.ZonedDateTime
  * never when it shouldn't.
  */
 class SessionPlannerTest {
+    @Test
+    fun chimeQueueSurvivesRestartAndDuplicateTriggers() {
+        val initial = PendingChimes(boot = 1).enqueue("bell", Bell(0, 3), 1000L)
+        val stored = Json.encodeToString(PendingChimes.serializer(), initial)
+        val restored = Json.decodeFromString(PendingChimes.serializer(), stored)
+        assertTrue(restored.drain(3999L).first.isEmpty())
+        val (second, remaining) = restored.drain(4000L)
+        assertEquals("bell/1", second.single().id)
+        assertTrue(remaining.drain(4001L).first.isEmpty())
+        val (third, finished) = remaining.drain(7000L)
+        assertEquals("bell/2", third.single().id)
+        assertTrue(finished.strikes.isEmpty())
+        assertTrue(restored.drain(10000L).first.isEmpty())
+    }
+
+    @Test
+    fun overlappingBellsKeepBothTailsInOrder() {
+        val queue = PendingChimes(1).enqueue("a", Bell(0, 3), 0L).enqueue("b", Bell(0, 2), 1000L)
+        assertEquals(listOf("a/1", "b/1", "a/2"), queue.strikes.map { it.id })
+        assertEquals(listOf("a/2"), queue.drain(7000L).first.map { it.id })
+    }
+
     private val ny = ZoneId.of("America/New_York")
     private val today = LocalDate.of(2026, 6, 10)
 
@@ -260,7 +284,32 @@ class SessionPlannerTest {
         val la = ZoneId.of("America/Los_Angeles")
         val moved = SessionPlanner.process(session, at(today, 7, 30), la)
         assertNull(moved.ring)
-        assertEquals(ZonedDateTime.of(today, LocalTime.of(7, 0), la).toInstant().toEpochMilli(), moved.nextWakeMillis)
+        val localStart = ZonedDateTime.of(today, LocalTime.of(7, 0), la).toInstant().toEpochMilli()
+        assertEquals(localStart + 3600_000L, moved.nextWakeMillis)
+        val stored = kotlinx.serialization.json.Json.encodeToString(TimingSession.serializer(), moved.session!!)
+        val restored = kotlinx.serialization.json.Json.decodeFromString(TimingSession.serializer(), stored)
+        assertNull(SessionPlanner.process(restored, localStart, la).ring)
+        assertEquals("2026-06-10/end-0", SessionPlanner.process(restored, localStart + 3600_000L, la).ring?.key)
+    }
+
+    @Test
+    fun openingMidSegmentDoesNotRearmStartAfterMovingWest() {
+        val opened = at(today, 7, 10)
+        val session = open(day(7, 0, 45), opened, loop = false)
+        val state = SessionPlanner.process(session, opened, ny).session!!
+        val la = ZoneId.of("America/Los_Angeles")
+        val expected = ZonedDateTime.of(today, LocalTime.of(7, 45), la).toInstant().toEpochMilli()
+        assertEquals(expected, SessionPlanner.process(state, opened + 1, la).nextWakeMillis)
+    }
+
+    @Test
+    fun skippedEndStaysSkippedAfterMovingWestUntilNextDate() {
+        val d = day(7, 0, 30)
+        val missed = SessionPlanner.process(open(d, at(today, 6, 0), true), at(today, 7, 32), ny)
+        val la = ZoneId.of("America/Los_Angeles")
+        val moved = SessionPlanner.process(missed.session!!, at(today, 10, 30), la)
+        assertNull(moved.ring)
+        assertEquals("2026-06-11/start", SessionPlanner.process(moved.session!!, moved.nextWakeMillis!!, la).ring?.key)
     }
 
     @Test

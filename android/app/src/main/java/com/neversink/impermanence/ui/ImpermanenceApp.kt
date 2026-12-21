@@ -2,6 +2,11 @@ package com.neversink.impermanence.ui
 
 import android.net.Uri
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -84,76 +89,113 @@ fun ImpermanenceApp(appContainer: AppContainer) {
     val uiState by appViewModel.uiState.collectAsState()
     val context = LocalContext.current
 
+    uiState.errorMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Unable to load saved data") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = appViewModel::load) { Text("Retry") } }
+        )
+    }
+    val scope = rememberCoroutineScope()
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val text = context.contentResolver.openInputStream(uri).use { input ->
-                requireNotNull(input) { "Unable to open selected file." }
-                val bytes = input.readNBytesCompat(MAX_IMPORT_BYTES + 1)
-                require(bytes.size <= MAX_IMPORT_BYTES) { "File is too large to be a day plan export." }
-                bytes.decodeToString()
+        scope.launch {
+            try {
+                val imported = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri).use { input ->
+                        requireNotNull(input) { "Unable to open selected file." }
+                        val bytes = input.readNBytesCompat(MAX_IMPORT_BYTES + 1)
+                        require(bytes.size <= MAX_IMPORT_BYTES) { "File is too large to be a day plan export." }
+                        PortableDayPlanCodec.decode(bytes.decodeToString())
+                    }
+                }
+                appViewModel.pendingImport = imported
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message ?: context.getString(R.string.import_failed_unknown)
+                Toast.makeText(context, context.getString(R.string.import_failed, detail), Toast.LENGTH_LONG).show()
             }
-            PortableDayPlanCodec.decode(text)
-        }.onSuccess { importedDays ->
-            appViewModel.overwriteDays(importedDays)
-            Toast.makeText(
-                context,
-                context.getString(R.string.import_complete, importedDays.size),
-                Toast.LENGTH_SHORT
-            ).show()
-        }.onFailure { error ->
-            val detail = error.message ?: context.getString(R.string.import_failed_unknown)
-            Toast.makeText(
-                context,
-                context.getString(R.string.import_failed, detail),
-                Toast.LENGTH_LONG
-            ).show()
         }
+    }
+
+    appViewModel.pendingImport?.let { imported ->
+        AlertDialog(
+            onDismissRequest = { appViewModel.pendingImport = null },
+            title = { Text("Replace all days?") },
+            text = {
+                Text("Current days: " + uiState.days.size + "\nDays in file: " + imported.size +
+                    "\n\nExport first if you want to keep a copy.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val app = context.applicationContext
+                    appViewModel.confirmImport { error ->
+                        val message = if (error == null) app.getString(R.string.import_complete, imported.size)
+                            else app.getString(R.string.import_failed, error.message ?: app.getString(R.string.import_failed_unknown))
+                        Toast.makeText(app, message, Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Replace") }
+            },
+            dismissButton = {
+                TextButton(onClick = { appViewModel.pendingImport = null }) { Text("Cancel") }
+            }
+        )
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            val payload = PortableDayPlanCodec.encode(uiState.days)
-            context.contentResolver.openOutputStream(uri)?.bufferedWriter().use { writer ->
-                requireNotNull(writer) { "Unable to open destination file." }
-                writer.write(payload)
+        val days = uiState.days
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val payload = PortableDayPlanCodec.encode(days)
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter().use { writer ->
+                        requireNotNull(writer) { "Unable to open destination file." }
+                        writer.write(payload)
+                    }
+                }
+                Toast.makeText(context, context.getString(R.string.export_complete, days.size), Toast.LENGTH_SHORT).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val detail = error.message ?: context.getString(R.string.export_failed_unknown)
+                Toast.makeText(context, context.getString(R.string.export_failed, detail), Toast.LENGTH_LONG).show()
             }
-        }.onSuccess {
-            Toast.makeText(
-                context,
-                context.getString(R.string.export_complete, uiState.days.size),
-                Toast.LENGTH_SHORT
-            ).show()
-        }.onFailure { error ->
-            val detail = error.message ?: context.getString(R.string.export_failed_unknown)
-            Toast.makeText(
-                context,
-                context.getString(R.string.export_failed, detail),
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 
-    // Saved days that couldn't be read were replaced by the defaults; say so, and offer the kept copy.
+    // Keep recovery available if the picker is cancelled or writing fails.
     val unreadableCopy by UnreadableDaysBackup.pending.collectAsState()
+    var recoveryFile by rememberSaveable { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(unreadableCopy) {
+        recoveryFile = unreadableCopy ?: withContext(Dispatchers.IO) { UnreadableDaysBackup.latest() }
+    }
     val saveUnreadableLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val source = unreadableCopy
-        UnreadableDaysBackup.dismiss()
+        val source = recoveryFile
         if (uri == null || source == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.openOutputStream(uri).use { out ->
-                requireNotNull(out) { "Unable to open destination file." }
-                out.write(source.readBytes())
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri).use { out ->
+                        requireNotNull(out) { "Unable to open destination file." }
+                        source.inputStream().use { it.copyTo(out) }
+                    }
+                    UnreadableDaysBackup.exported(source)
+                }
+                recoveryFile = withContext(Dispatchers.IO) { UnreadableDaysBackup.latest() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(context, context.getString(R.string.export_failed, error.message ?: ""), Toast.LENGTH_LONG).show()
             }
-        }.onFailure { error ->
-            Toast.makeText(context, context.getString(R.string.export_failed, error.message ?: ""), Toast.LENGTH_LONG).show()
         }
     }
     unreadableCopy?.let {
@@ -272,6 +314,10 @@ fun ImpermanenceApp(appContainer: AppContainer) {
                 ) { backStackEntry ->
                     val dayId = backStackEntry.arguments?.getString("dayId").orEmpty()
                     val editingDay: Day? = uiState.days.firstOrNull { it.id == dayId }
+                    if (dayId.isNotEmpty() && editingDay == null) {
+                        PopWhenMissing(uiState.isLoading) { navController.popBackStack() }
+                        return@composable
+                    }
                     DayEditScreen(
                         existingDay = editingDay,
                         use24HourClock = uiState.use24HourClock,
@@ -307,6 +353,9 @@ fun ImpermanenceApp(appContainer: AppContainer) {
                         onKeepScreenAwakeDuringDayChanged = appViewModel::setKeepScreenAwakeDuringDay,
                         onImportDays = {
                             importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onRecoverDays = recoveryFile?.let {
+                            { saveUnreadableLauncher.launch("impermanence-unreadable-days.json") }
                         },
                         onExportDays = {
                             exportLauncher.launch("impermanence-days-${LocalDate.now()}.json")

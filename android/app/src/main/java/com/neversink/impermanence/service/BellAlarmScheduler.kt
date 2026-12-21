@@ -17,6 +17,8 @@ import com.neversink.impermanence.MainActivity
 object BellAlarmScheduler {
     private const val LOG_TAG = "BellAlarmScheduler"
     const val ACTION_BELL_ALARM = "com.neversink.impermanence.action.BELL_ALARM"
+    const val ACTION_CHIME = "com.neversink.impermanence.action.CHIME"
+    private const val REQUEST_CODE_CHIME = 4103
     private const val REQUEST_CODE_ALARM = 4101
     private const val REQUEST_CODE_SHOW = 4102
 
@@ -48,6 +50,23 @@ object BellAlarmScheduler {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, operation)
             Mode.INEXACT
         }.onFailure { Log.e(LOG_TAG, "setAndAllowWhileIdle failed", it) }.getOrNull()
+    }
+
+    /** Backup for the in-process player only. Never replaces the next session alarm. */
+    fun scheduleChime(context: Context, elapsedMillis: Long?) {
+        runCatching {
+            val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+            val intent = Intent(context, BellAlarmReceiver::class.java).setAction(ACTION_CHIME)
+            val operation = PendingIntent.getBroadcast(context, REQUEST_CODE_CHIME, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            when {
+                elapsedMillis == null -> alarms.cancel(operation)
+                canScheduleExact(context) -> alarms.setExactAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedMillis, operation
+                )
+                else -> alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedMillis, operation)
+            }
+        }.onFailure { Log.e(LOG_TAG, "Unable to update chime backup", it) }
     }
 
     fun cancel(context: Context) {

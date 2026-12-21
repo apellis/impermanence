@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onFirst
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.neversink.impermanence.MainActivity
@@ -64,6 +65,8 @@ class ParityUxTest {
         composeRule.onNodeWithText("Default bell").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Increase chimes").performClick()
         composeRule.onNodeWithText("Chimes: 2").assertIsDisplayed()
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitUntil(15_000) { hasNodeWithText("Chimes: 2") }
         composeRule.onAllNodesWithText("Theme").onFirst().assertIsDisplayed()
         composeRule.onAllNodesWithText("Teal").onFirst().assertIsDisplayed()
 
@@ -104,9 +107,14 @@ class ParityUxTest {
         composeRule.onNodeWithContentDescription("Quick Sit").performClick()
         composeRule.waitUntil(5_000) { hasNodeWithText("Quick Sit") }
 
-        composeRule.onNodeWithText("Start").performClick()
+        composeRule.onNodeWithText("10 min").performScrollTo().performClick()
+        composeRule.onNodeWithText("Start").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { hasNodeWithText("Cancel") }
 
+        composeRule.onNodeWithText("Time remaining").assertIsDisplayed()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.activityRule.scenario.recreate()
+        composeRule.waitUntil(15_000) { hasNodeWithText("Time remaining") }
         composeRule.onNodeWithContentDescription("Close").assertIsNotEnabled()
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.onBackPressedDispatcher.onBackPressed()
@@ -114,6 +122,7 @@ class ParityUxTest {
         composeRule.onNodeWithText("Quick Sit").assertIsDisplayed()
 
         composeRule.onNodeWithText("Cancel").performClick()
+        composeRule.waitUntil(5_000) { hasNodeWithText("Duration · 10 min") }
         composeRule.onNodeWithContentDescription("Close").assertIsEnabled()
         composeRule.onNodeWithContentDescription("Close").performClick()
     }

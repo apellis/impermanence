@@ -11,6 +11,38 @@ import java.io.ByteArrayOutputStream
 
 class DayListSerializerTest {
 
+    @get:org.junit.Rule
+    val files = org.junit.rules.TemporaryFolder()
+
+    @Test
+    fun backupCanBeRecoveredAfterDismissal() {
+        UnreadableDaysBackup.directory = files.newFolder()
+        try {
+            val bytes = byteArrayOf(0, -1, 42)
+            UnreadableDaysBackup.keep(bytes)
+            UnreadableDaysBackup.dismiss()
+            val copy = requireNotNull(UnreadableDaysBackup.latest())
+            assertTrue(copy.readBytes().contentEquals(bytes))
+            UnreadableDaysBackup.exported(copy)
+            assertEquals(null, UnreadableDaysBackup.latest())
+        } finally {
+            UnreadableDaysBackup.directory = null
+        }
+    }
+
+    @Test
+    fun backupFailureDoesNotAuthorizeReplacement() = runBlocking {
+        UnreadableDaysBackup.directory = files.newFile()
+        try {
+            DayListSerializer.readFrom(ByteArrayInputStream("{bad}".encodeToByteArray()))
+            throw AssertionError("Expected a storage error")
+        } catch (error: java.io.IOException) {
+            assertTrue(error !is CorruptionException)
+        } finally {
+            UnreadableDaysBackup.directory = null
+        }
+    }
+
     @Test
     fun `blank input falls back to default days`() = runBlocking {
         val input = ByteArrayInputStream("".encodeToByteArray())

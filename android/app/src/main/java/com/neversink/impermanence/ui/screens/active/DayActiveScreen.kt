@@ -52,7 +52,7 @@ import com.neversink.impermanence.model.Day
 import com.neversink.impermanence.domain.timer.DaySchedule
 import com.neversink.impermanence.ui.components.BellHealthBanner
 import com.neversink.impermanence.ui.components.HeadphonesIndicator
-import com.neversink.impermanence.ui.components.RequestNotificationPermission
+import com.neversink.impermanence.service.SessionEngine
 import java.time.Instant
 import java.time.ZoneId
 import com.neversink.impermanence.ui.components.SegmentCard
@@ -86,7 +86,6 @@ fun DayActiveScreen(
     LaunchedEffect(endedExternally) {
         if (endedExternally) onExit()
     }
-    RequestNotificationPermission()
     var manualBell by remember(day.id) { mutableStateOf(day.manualBell) }
     var isManualBellMenuExpanded by remember { mutableStateOf(false) }
 
@@ -205,8 +204,17 @@ fun DayActiveScreen(
             occurrenceWindows?.map { secondsOfDay(it.startMillis, zone) to secondsOfDay(it.endMillis, zone) }
                 ?: displayDay.segmentSchedule()
         }
-        val nextBellText = timerState.nextEvent?.let {
-            TimeFormatting.formattedTimeFromSeconds(secondsOfDay(it.atMillis, zone), use24HourClock)
+        // The planner also accounts for looping and bells already handled before a clock change.
+        val nextWake by SessionEngine.nextWakeMillis.collectAsState()
+        val nextBellText = nextWake?.let {
+            val time = TimeFormatting.formattedTimeFromSeconds(secondsOfDay(it, zone), use24HourClock)
+            val date = Instant.ofEpochMilli(it).atZone(zone).toLocalDate()
+            val today = Instant.ofEpochMilli(SessionEngine.now()).atZone(zone).toLocalDate()
+            when (date) {
+                today -> time
+                today.plusDays(1) -> "$time tomorrow"
+                else -> "$time on $date"
+            }
         }
         LazyColumn(
             modifier = Modifier
@@ -216,14 +224,9 @@ fun DayActiveScreen(
             verticalArrangement = Arrangement.spacedBy(AppUiTokens.SectionSpacing)
         ) {
             item {
-                BellHealthBanner()
-            }
-
-            item {
                 ActiveDaySummaryCard(
-                    activeSegmentName = timerState.segmentText,
+                    activeSegmentName = timerState.segmentText.removePrefix("Now: "),
                     status = timerState.status,
-                    activeSegmentTimeRemaining = timerState.remainingSeconds,
                     nextBellText = nextBellText,
                     accentColor = day.theme.accentColor
                 )
@@ -237,6 +240,10 @@ fun DayActiveScreen(
                         accentColor = day.theme.accentColor
                     )
                 }
+            }
+
+            item {
+                BellHealthBanner()
             }
 
             item {
@@ -270,13 +277,12 @@ fun DayActiveScreen(
 private fun ActiveDaySummaryCard(
     activeSegmentName: String,
     status: DaySchedule.Status,
-    activeSegmentTimeRemaining: Long,
     nextBellText: String?,
     accentColor: Color
 ) {
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = accentColor.copy(alpha = 0.14f),
+        color = accentColor.copy(alpha = 0.04f),
         tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -301,13 +307,6 @@ private fun ActiveDaySummaryCard(
                 style = MaterialTheme.typography.headlineSmall,
                 color = accentColor
             )
-            if (status == DaySchedule.Status.ACTIVE && activeSegmentTimeRemaining >= 0) {
-                Text(
-                    text = "Remaining ${formatDuration(activeSegmentTimeRemaining)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = accentColor
-                )
-            }
             if (nextBellText != null) {
                 Text(
                     text = "Next bell at $nextBellText",
