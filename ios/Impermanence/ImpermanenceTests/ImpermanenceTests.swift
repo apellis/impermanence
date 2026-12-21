@@ -327,9 +327,22 @@ final class BellEngineTests: XCTestCase {
         XCTAssertEqual(notifications.pending[endID]?.fireIn, 10800)
     }
 
+    /// The main thread blocks from 0.45 s before the bell until it is due. The
+    /// last tick before that must already have withdrawn the backup, or the
+    /// backup and the player both sound.
+    func testBackupIsGoneBeforeAStallJustBeforeTheBell() {
+        _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
+        clock.now += 59.25
+        engine.tick()
+        clock.now += 0.3
+        engine.tick()
+        XCTAssertEqual(audio.plays.count, 2)
+        XCTAssertNil(notifications.pending[endID])
+    }
+
     func testPlayingABellRemovesItsBackup() {
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
-        clock.now += 59.5
+        clock.now += 59.25
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2)
         XCTAssertNotNil(notifications.pending[endID], "queued audio still has a backup")
@@ -341,7 +354,7 @@ final class BellEngineTests: XCTestCase {
     func testLaterEndStrikesKeepTheirBackupAfterTheFirstRings() async {
         // Three end strikes at +60, +63 and +66 s.
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 3)
-        clock.now += 59.5
+        clock.now += 59.25
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2, "the first end strike is handed to the player")
         XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x3.caf")
@@ -349,7 +362,7 @@ final class BellEngineTests: XCTestCase {
         engine.tick()
         XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x2.caf",
                        "the other two strikes keep a backup, without the first")
-        XCTAssertEqual(notifications.pending[endID]?.fireIn ?? 0, 3.25, accuracy: 0.01)
+        XCTAssertEqual(notifications.pending[endID]?.fireIn ?? 0, 3.5, accuracy: 0.01)
 
         // A call takes the audio just after the first strike and lasts past the catch-up window.
         clock.now += 1

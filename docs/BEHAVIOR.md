@@ -107,11 +107,13 @@ it should and never when it shouldn't.
   Android's only notification is the ongoing timer notification, with Stop.
   Permission is requested when the person opts into timer controls. The
   in-process player and a separate wake-up alarm share one persisted queue
-  for later strikes within the same boot. Stop clears that queue. A local
+  for later strikes within the same boot. Stop clears that queue. The
+  foreground service stays until a bell's last chime has started, even after
+  a Quick Sit has ended, so Android can't kill the app between chimes. A local
   log distinguishes playback requests from synchronous failures.
   iOS keeps backup notifications for the next 2 hours of a day and for the
   end of a Quick Sit, even a 3-hour sit. Future playback remains queued
-  until its deadline. A backup is withdrawn in the last 350 ms before
+  until its deadline. A backup is withdrawn in the last 700 ms before
   accepted playback, and failed registrations are retried. A backup
   fires only if iOS has stopped the app or holds its audio (for example during
   a phone call, when iOS's own notification sound is the only way a bell can
