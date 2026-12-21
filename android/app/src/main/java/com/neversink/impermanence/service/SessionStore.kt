@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.neversink.impermanence.domain.session.TimingSession
+import com.neversink.impermanence.domain.audio.PendingChimes
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -27,24 +28,45 @@ class SessionStore(context: Context) {
             .getOrNull()
     }
 
+    private fun SharedPreferences.Editor.persist() {
+        if (!commit()) Log.e(LOG_TAG, "Timing state is in memory only. A restart may lose or repeat bells.")
+    }
+
+    // A Quick Sit's end chimes can outlive the session. Explicit Stop clears them via BellPlayer.
+    fun loadChimes(boot: Int): PendingChimes {
+        val text = prefs.getString(KEY_CHIMES, null) ?: return PendingChimes(boot)
+        val queue = runCatching { json.decodeFromString(PendingChimes.serializer(), text) }.getOrNull()
+        if (queue != null && queue.boot == boot) return queue
+        prefs.edit().remove(KEY_CHIMES).persist()
+        return PendingChimes(boot)
+    }
+
+    fun saveChimes(queue: PendingChimes) {
+        val editor = prefs.edit()
+        if (queue.strikes.isEmpty()) editor.remove(KEY_CHIMES)
+        else editor.putString(KEY_CHIMES, json.encodeToString(PendingChimes.serializer(), queue))
+        editor.persist()
+    }
+
     fun save(session: TimingSession) {
-        prefs.edit().putString(KEY_SESSION, json.encodeToString(TimingSession.serializer(), session)).commit()
+        prefs.edit().putString(KEY_SESSION, json.encodeToString(TimingSession.serializer(), session)).persist()
     }
 
     fun clear() {
-        prefs.edit().remove(KEY_SESSION).remove(KEY_SCHEDULED_ALARM).commit()
+        prefs.edit().remove(KEY_SESSION).remove(KEY_SCHEDULED_ALARM).persist()
     }
 
     var scheduledAlarmMillis: Long
         get() = prefs.getLong(KEY_SCHEDULED_ALARM, 0L)
         set(value) {
-            prefs.edit().putLong(KEY_SCHEDULED_ALARM, value).commit()
+            prefs.edit().putLong(KEY_SCHEDULED_ALARM, value).persist()
         }
 
     companion object {
         private const val LOG_TAG = "SessionStore"
         private const val PREFS_NAME = "timing_session"
         private const val KEY_SESSION = "session"
+        private const val KEY_CHIMES = "remaining_chimes"
         private const val KEY_SCHEDULED_ALARM = "scheduled_alarm_millis"
 
         internal val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }

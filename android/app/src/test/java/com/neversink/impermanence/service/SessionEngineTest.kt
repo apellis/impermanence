@@ -91,6 +91,18 @@ class SessionEngineTest {
         SessionEngine.end(context, SessionEngine.EndReason.LEFT_SCREEN)
     }
 
+    @Test
+    fun rejectedStartStillSchedulesTheEnd() {
+        now = at(7, 0)
+        SessionEngine.bellOutput = object : BellOutput {
+            override fun ring(context: Context, bell: Bell) = error("Output unavailable")
+            override fun cancelPending() {}
+        }
+        SessionEngine.startQuickSit(context, 60_000L, 0, 1, 1)
+        assertEquals("failed", RingLog(context).entries().single().outcome)
+        assertEquals(now + 60_000L, nextAlarmClockMillis())
+    }
+
     private fun nextAlarmClockMillis(): Long? = alarmManager.nextAlarmClock?.triggerTime
 
     private fun scheduledAlarmCount(): Int = shadowOf(alarmManager).scheduledAlarms.size
@@ -129,7 +141,7 @@ class SessionEngineTest {
         assertNull(SessionEngine.nextWakeMillis.value)
         // The completed day stays on screen, but nothing more is scheduled.
         assertNotNull(SessionEngine.session.value)
-        assertEquals(listOf("rang", "rang", "rang"), RingLog(context).entries().map { it.outcome })
+        assertEquals(listOf("requested", "requested", "requested"), RingLog(context).entries().map { it.outcome })
     }
 
     @Test
@@ -241,6 +253,42 @@ class SessionEngineTest {
         assertEquals(listOf(Bell(0, 2), Bell(0, 4)), bells.rings)
         assertNull(SessionEngine.session.value)
         assertEquals(0, scheduledAlarmCount())
+    }
+
+    @Test
+    fun `the service keeps the process alive until the last end chime of a quick sit`() {
+        now = at(10, 0)
+        SessionEngine.startQuickSit(context, 60_000L, soundId = 0, startChimes = 1, endChimes = 3)
+        val stopsBefore = services.stopCount
+        now = at(10, 1)
+        fireAlarm()
+        assertEquals(Bell(0, 3), bells.rings.last())
+        assertNull(SessionEngine.session.value)
+        // Chimes at +3 s and +6 s are still to come. Stopping now would let Android kill the process.
+        for (second in listOf(1, 3, 6)) {
+            now = at(10, 1, second)
+            SessionEngine.process(context, SessionEngine.Trigger.SERVICE_TICK, allowServiceStart = false)
+            assertEquals("stopped at +$second s", stopsBefore, services.stopCount)
+        }
+        now = at(10, 1, 7)
+        SessionEngine.process(context, SessionEngine.Trigger.SERVICE_TICK, allowServiceStart = false)
+        assertTrue(services.stopCount > stopsBefore)
+        assertNull(SessionEngine.strikesUntilMillis.value)
+        assertEquals("the end bell is requested once", 2, bells.rings.size)
+    }
+
+    @Test
+    fun `stopping during the end chimes cancels the rest and releases the service`() {
+        now = at(10, 0)
+        SessionEngine.startQuickSit(context, 60_000L, soundId = 0, startChimes = 1, endChimes = 3)
+        now = at(10, 1)
+        fireAlarm()
+        val cancels = bells.cancelCount
+        val stops = services.stopCount
+        SessionEngine.end(context, SessionEngine.EndReason.NOTIFICATION_STOP)
+        assertTrue(bells.cancelCount > cancels)
+        assertTrue(services.stopCount > stops)
+        assertNull(SessionEngine.strikesUntilMillis.value)
     }
 
     @Test

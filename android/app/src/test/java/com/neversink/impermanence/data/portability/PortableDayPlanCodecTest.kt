@@ -8,6 +8,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PortableDayPlanCodecTest {
+    @Test
+    fun rejectsIncompleteReplacements() {
+        val valid = PortableDayPlanCodec.encode(listOf(Day.OpeningDay))
+        listOf(
+            "[]", """{"version":1,"days":[]}""",
+            valid.replace("\"version\": 1", "\"version\": 999"),
+            valid.replace("durationSeconds", "missing"),
+            valid.replace("startTimeSeconds", "missing"),
+            """[{"name":"Empty","startTime":0,"segments":[]}]"""
+        ).forEach { payload ->
+            org.junit.Assert.assertThrows(kotlinx.serialization.SerializationException::class.java) {
+                PortableDayPlanCodec.decode(payload)
+            }
+        }
+    }
+
 
     @Test
     fun `round trip preserves day plans`() {

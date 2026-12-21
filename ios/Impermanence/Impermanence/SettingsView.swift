@@ -38,7 +38,10 @@ struct SettingsView: View {
     @AppStorage(BellEngine.backupsWithoutTextKey) private var qaBackupsWithoutText = false
     @State private var isPresentingImporter = false
     @State private var isConfirmingImport = false
+    @State private var pendingImport: [Day] = []
+    @EnvironmentObject private var store: DayStore
     @State private var isPresentingExporter = false
+    @State private var isExportingRecovery = false
     @State private var transferMessage: String?
     @State private var transferTitle = "Data Transfer"
 
@@ -58,18 +61,43 @@ struct SettingsView: View {
                 }
                 Section {
                     Button("Import Days") {
-                        isConfirmingImport = true
+                        isPresentingImporter = true
                     }
                     .confirmationDialog("Replace all days?", isPresented: $isConfirmingImport, titleVisibility: .visible) {
-                        Button("Choose File", role: .destructive) {
-                            isPresentingImporter = true
+                        Button("Replace", role: .destructive) {
+                            let replacement = pendingImport
+                            Task { @MainActor in
+                                do {
+                                    try await store.save(days: replacement)
+                                    days = replacement
+                                    transferTitle = "Import Complete"
+                                    transferMessage = String(AttributedString(localized: "Imported ^[\(replacement.count) day](inflect: true).").characters)
+                                } catch {
+                                    transferTitle = "Import Failed"
+                                    transferMessage = error.localizedDescription
+                                }
+                            }
                         }
                         Button("Cancel", role: .cancel) {}
                     } message: {
-                        Text("Importing replaces all \(days.count) of your days with the days in the file.")
+                        Text("Importing replaces all \(days.count) of your days with the \(pendingImport.count) in this file.")
                     }
                     Button("Export Days") {
                         isPresentingExporter = true
+                    }
+                    if let copy = store.recoveryCopy {
+                        Button("Recover Saved Days") { isExportingRecovery = true }
+                            .fileExporter(isPresented: $isExportingRecovery,
+                                          document: RawFileDocument(url: copy),
+                                          contentType: .data,
+                                          defaultFilename: "impermanence-unreadable-days") { result in
+                                switch result {
+                                case .success: store.didExportRecovery()
+                                case .failure(let error):
+                                    transferTitle = "Export Failed"
+                                    transferMessage = error.localizedDescription
+                                }
+                            }
                     }
                 } header: {
                     Text("Data")
@@ -89,6 +117,8 @@ struct SettingsView: View {
                 }
                 #endif
             }
+            .scrollContentBackground(.hidden)
+            .paperScreen()
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -113,10 +143,8 @@ struct SettingsView: View {
                     let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
                     guard size <= PortableDayPlanCodec.maxFileBytes else { throw PortableDayPlanCodec.ImportError.tooLarge }
                     let data = try Data(contentsOf: url)
-                    let importedDays = try PortableDayPlanCodec.importDays(from: data)
-                    days = importedDays
-                    transferTitle = "Import Complete"
-                    transferMessage = String(AttributedString(localized: "Imported ^[\(importedDays.count) day](inflect: true).").characters)
+                    pendingImport = try PortableDayPlanCodec.importDays(from: data)
+                    isConfirmingImport = true
                 } catch {
                     transferTitle = "Import Failed"
                     transferMessage = error.localizedDescription
@@ -170,6 +198,6 @@ struct SettingsView: View {
 
 struct SettingsView_Previews: PreviewProvider {
     static var previews: some View {
-        SettingsView(days: .constant([Day.openingDay]), isPresentingSettingsView: .constant(true))
+        SettingsView(days: .constant([Day.openingDay]), isPresentingSettingsView: .constant(true)).environmentObject(DayStore())
     }
 }

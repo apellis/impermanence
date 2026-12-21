@@ -1,5 +1,7 @@
 package com.neversink.impermanence.ui.screens.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,14 +18,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
@@ -43,28 +39,12 @@ fun SettingsScreen(
     onUse24HourClockChanged: (Boolean) -> Unit,
     onLoopDaysChanged: (Boolean) -> Unit,
     onKeepScreenAwakeDuringDayChanged: (Boolean) -> Unit,
+    onAbout: () -> Unit,
     onImportDays: () -> Unit,
     onExportDays: () -> Unit,
+    onRecoverDays: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
-    var confirmImport by remember { mutableStateOf(false) }
-    if (confirmImport) {
-        AlertDialog(
-            onDismissRequest = { confirmImport = false },
-            title = { Text("Replace all days?") },
-            text = { Text("Importing replaces every day in the app with the days in the file. Export first to keep a copy.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmImport = false
-                    onImportDays()
-                }) { Text("Choose File") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmImport = false }) { Text("Cancel") }
-            }
-        )
-    }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -83,6 +63,7 @@ fun SettingsScreen(
                 .padding(padding)
                 .padding(16.dp)
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
         ) {
             SettingRow(
                 title = stringResource(R.string.setting_use_24h),
@@ -113,7 +94,7 @@ fun SettingsScreen(
             )
             Spacer(modifier = Modifier.padding(vertical = 6.dp))
             Button(
-                onClick = { confirmImport = true },
+                onClick = onImportDays,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.import_days))
@@ -124,6 +105,12 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(stringResource(R.string.export_days))
+            }
+            androidx.compose.material3.TextButton(onClick = onAbout) { Text("About Impermanence") }
+            if (onRecoverDays != null) {
+                OutlinedButton(onClick = onRecoverDays, modifier = Modifier.fillMaxWidth()) {
+                    Text("Recover saved days")
+                }
             }
         }
     }

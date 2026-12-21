@@ -290,6 +290,25 @@ final class BellScheduleTests: XCTestCase {
         DaySchedule.chimes(for: s.events(day: nil, window: now.addingTimeInterval(-3600)...now.addingTimeInterval(3600), calendar: calendar("UTC")))
     }
 
+    func testQueuedChimeKeepsBackupUntilHandoffAndCanBeRescheduledAfterRelaunch() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for minutes in [15, 120, 121, 180] {
+            let s = quickSit(start: start, minutes: minutes, endChimes: 1)
+            let end = start.addingTimeInterval(Double(minutes * 60))
+            let notes = DaySchedule.chimes(for: s.events(day: nil, window: start...end, calendar: .current))
+            let handled: Set<String> = ["quicksit.start.0"]
+            let queued = ["quicksit.end.0": end]
+            for offset in [-0.75, -0.65, -0.25] {
+                let now = end.addingTimeInterval(offset)
+                let excluded = ChimePlanner.backupExclusions(handled: handled, queued: queued, now: now)
+                let groups = ChimePlanner.notificationGroups(chimes: notes, handled: excluded, sessionStart: start, now: now)
+                XCTAssertEqual(groups.count, offset == -0.75 ? 1 : 0)
+            }
+            XCTAssertEqual(ChimePlanner.notificationGroups(chimes: notes, handled: handled, sessionStart: start, now: start).count, 1)
+            XCTAssertEqual(ChimePlanner.decide(chimes: notes, handled: handled, sessionStart: start, now: end).play.count, 1)
+        }
+    }
+
     func testQuickSitStartChimesRingImmediately() {
         let t0 = iso.date(from: "2026-06-10T12:00:00Z")!
         let s = quickSit(start: t0, startChimes: 2)

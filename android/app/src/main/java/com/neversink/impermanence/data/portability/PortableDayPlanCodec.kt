@@ -47,10 +47,17 @@ object PortableDayPlanCodec {
         val root = runCatching { json.parseToJsonElement(text) }.getOrNull()
             ?: throw SerializationException("Invalid day plan file format")
         val list = when (root) {
-            is JsonObject -> root["days"] as? JsonArray
+            is JsonObject -> {
+                if (root["version"] != JsonPrimitive(PortableDayPlanFile.CURRENT_VERSION)) {
+                    throw SerializationException("Unsupported day plan version")
+                }
+                root["days"] as? JsonArray
+            }
             is JsonArray -> root
             else -> null
         } ?: throw SerializationException("Invalid day plan file format")
+        if (list.isEmpty()) throw SerializationException("The file has no days")
+        if (list.size > 200) throw SerializationException("The file has more than 200 days")
         val days = list.map { element ->
             (element as? JsonObject)?.let(::dayFrom) ?: throw SerializationException("Invalid day in file")
         }
@@ -58,17 +65,22 @@ object PortableDayPlanCodec {
     }
 
     private fun dayFrom(obj: JsonObject): Day {
-        val name = obj.string("name") ?: throw SerializationException("Day has no name")
-        val start = obj.number("startTimeSeconds") ?: obj.number("startTime") ?: 0.0
-        val segments = (obj["segments"] as? JsonArray)?.map { element ->
+        val name = obj.string("name")?.trim()?.takeIf { it.isNotEmpty() } ?: throw SerializationException("Day has no name")
+        val start = obj.number("startTimeSeconds") ?: obj.number("startTime")
+            ?: throw SerializationException("Missing start time for $name")
+        val items = obj["segments"] as? JsonArray
+        if (items == null || items.isEmpty()) throw SerializationException("$name has no segments")
+        if (items.size > 500) throw SerializationException("$name has more than 500 segments")
+        val segments = items.map { element ->
             val seg = element as? JsonObject ?: throw SerializationException("Invalid segment in file")
             Day.Segment(
                 id = seg.string("id") ?: UUID.randomUUID().toString(),
                 name = seg.string("name") ?: "",
-                durationSeconds = (seg.number("durationSeconds") ?: seg.number("duration") ?: 0.0).roundSafely(),
+                durationSeconds = (seg.number("durationSeconds") ?: seg.number("duration")
+                    ?: throw SerializationException("Missing segment duration in $name")).roundSafely(),
                 customEndBell = seg.bell("customEndBell") ?: seg.bell("endBell")
             )
-        } ?: emptyList()
+        }
         val decodedDefault = obj.bell("defaultBell")
         val decodedManual = obj.bell("manualBell")
         val decodedStart = obj.bell("startBell")
@@ -90,7 +102,7 @@ object PortableDayPlanCodec {
 
     private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-    private fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+    private fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it.isFinite() }
 
     private fun JsonObject.bell(key: String): Bell? {
         val obj = this[key] as? JsonObject ?: return null

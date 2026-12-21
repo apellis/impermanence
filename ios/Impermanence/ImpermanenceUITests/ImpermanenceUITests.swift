@@ -22,10 +22,10 @@ final class ImpermanenceUITests: XCTestCase {
         startButton.tap()
         allowNotificationsIfAsked()
 
-        let manualBellButton = app.navigationBars.buttons["Manual bell controls"]
+        let manualBellButton = app.buttons["Manual bell controls"]
         XCTAssertTrue(manualBellButton.waitForExistence(timeout: 5))
 
-        tapToolbarItem(manualBellButton, in: app)
+        manualBellButton.tap()
         XCTAssertTrue(app.buttons["Ring now"].waitForExistence(timeout: 3))
     }
 
@@ -40,13 +40,13 @@ final class ImpermanenceUITests: XCTestCase {
         startButton.tap()
         allowNotificationsIfAsked()
 
-        let manualBellButton = app.navigationBars.buttons["Manual bell controls"]
+        let manualBellButton = app.buttons["Manual bell controls"]
         XCTAssertTrue(manualBellButton.waitForExistence(timeout: 8))
 
         Thread.sleep(forTimeInterval: 2)
         XCTAssertTrue(isOnScreen(manualBellButton, in: app), "frame \(manualBellButton.frame)")
 
-        tapToolbarItem(manualBellButton, in: app)
+        manualBellButton.tap()
         XCTAssertTrue(app.buttons["Ring now"].waitForExistence(timeout: 3))
     }
 
@@ -85,7 +85,7 @@ final class ImpermanenceUITests: XCTestCase {
         allowNotificationsIfAsked()
 
         // While it runs: a live countdown, and Cancel is the only way out.
-        XCTAssertTrue(app.staticTexts["Time remaining"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["TIME REMAINING"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Close"].exists)
         let cancelButton = app.buttons["Cancel"]
         XCTAssertTrue(cancelButton.exists)
@@ -168,7 +168,7 @@ final class ImpermanenceUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments += ["--uitesting"]
         app.launch()
-        XCTAssertTrue(app.navigationBars.buttons["Manual bell controls"].waitForExistence(timeout: 10),
+        XCTAssertTrue(app.buttons["Manual bell controls"].waitForExistence(timeout: 10),
                       "active day not resumed")
         XCTAssertTrue(waitForStatus(app, prefix: "day pending=", timeout: 10) { $0 > 0 })
         app.buttons["End Day"].tap()
@@ -178,8 +178,9 @@ final class ImpermanenceUITests: XCTestCase {
     func testQuickSitCompletesAndEndsItself() throws {
         let app = launchApp()
         app.buttons["Quick Sit"].tap()
-        let subtract = app.buttons["Subtract 5 minutes"]
-        for _ in 0..<3 { subtract.tap() }
+        app.buttons["Set quick sit to 5 minutes"].tap()
+        let subtract = app.buttons["Subtract one minute"]
+        for _ in 0..<4 { subtract.tap() }
         XCTAssertTrue(app.staticTexts["1 minute"].exists)
         app.buttons["Start"].tap()
         allowNotificationsIfAsked()
@@ -319,18 +320,6 @@ final class ImpermanenceUITests: XCTestCase {
     private func isOnScreen(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         let frame = element.frame
         return !frame.isEmpty && app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
-    }
-
-    /// Navigation-bar menus sometimes report not hittable, and XCUITest's
-    /// scroll-to-visible fails on them, although they are on screen and work.
-    /// Tap the element's center then.
-    private func tapToolbarItem(_ element: XCUIElement, in app: XCUIApplication) {
-        if element.isHittable {
-            element.tap()
-        } else {
-            XCTAssertTrue(isOnScreen(element, in: app), "not on screen: \(element.frame)")
-            element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        }
     }
 
     private func status(_ app: XCUIApplication) -> String {

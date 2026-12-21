@@ -37,6 +37,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +73,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.neversink.impermanence.ui.components.rememberReorderState
 
+// Scoped to the editor's navigation entry. A large day doesn't belong in a saved-state Bundle.
+private class DayDraft(val initial: Day) : ViewModel() {
+    val current = mutableStateOf(initial)
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun DayEditScreen(
@@ -79,8 +87,8 @@ fun DayEditScreen(
     onSave: (Day) -> Unit
 ) {
     val isNew = existingDay == null
-    var editingDay by remember(existingDay?.id) {
-        mutableStateOf(
+    val draft = viewModel<DayDraft>(key = existingDay?.id) {
+        DayDraft(
             existingDay ?: Day(
                 name = "",
                 startTimeSeconds = 0,
@@ -92,13 +100,11 @@ fun DayEditScreen(
             )
         )
     }
-
-
+    var editingDay by draft.current
     val canSave = editingDay.name.isNotBlank() && editingDay.segments.isNotEmpty()
     // Leaving with unsaved changes asks first, by the back arrow or the system back gesture.
-    val initialDay = remember(existingDay?.id) { editingDay }
-    val hasChanges = editingDay != initialDay
-    var confirmDiscard by remember { mutableStateOf(false) }
+    val hasChanges = editingDay != draft.initial
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     fun requestDismiss() {
         if (hasChanges) confirmDiscard = true else onDismiss()
     }
@@ -110,7 +116,7 @@ fun DayEditScreen(
     val undoMillis = undoTimeoutMillis()
     val listState = rememberLazyListState()
     // The segment open in the editor sheet, by id so it survives reordering.
-    var editingSegmentId by remember { mutableStateOf<String?>(null) }
+    var editingSegmentId by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun updateSegments(change: (MutableList<Day.Segment>) -> Unit) {
         val segments = editingDay.segments.toMutableList()

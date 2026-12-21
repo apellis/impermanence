@@ -1,6 +1,7 @@
 package com.neversink.impermanence.service
 
 import android.app.AlarmManager
+import com.neversink.impermanence.domain.audio.BellPlayer
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,10 @@ import android.content.Intent
 /** Fires at each bell instant (exact alarm). Rings the bell and makes sure the service is up. */
 class BellAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == BellAlarmScheduler.ACTION_CHIME) {
+            BellPlayer.resumeChimes(context)
+            return
+        }
         if (intent?.action != BellAlarmScheduler.ACTION_BELL_ALARM) return
         // An exact/alarm-clock alarm is allowed to start a foreground service from the background.
         SessionEngine.process(context, SessionEngine.Trigger.ALARM, allowServiceStart = true)

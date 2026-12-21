@@ -22,11 +22,21 @@ struct DaysView: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
+                VStack(alignment: .leading, spacing: 36) {
+                    Text("Days")
+                        .font(.system(.largeTitle, design: .serif))
+                        .foregroundColor(Paper.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Text("Retreat schedules").paperLabel()
+                }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
                 ForEach(days) { day in
                     NavigationLink(value: day.id) {
                         DayCardView(day: day)
                     }
-                    .listRowBackground(day.theme.mainColor)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparatorTint(Paper.rule)
                 }
                 .onDelete { indices in
                     // Deletes at once; the toast offers Undo for a few seconds.
@@ -39,41 +49,44 @@ struct DaysView: View {
                 .onMove { from, to in
                     days.move(fromOffsets: from, toOffset: to)
                 }
-            }
-            .overlay {
                 if days.isEmpty {
                     Text("No days yet. Tap New Day to begin.")
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding()
+                        .foregroundColor(Paper.muted)
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
+                Button {
+                    isPresentingNewDayView = true
+                } label: {
+                    Label("New Day", systemImage: "plus")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .undoToast($undo)
-            .navigationTitle("Days")
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Button { isPresentingQuickSit = true } label: {
+                    Label("Quick Sit", systemImage: "timer").paperAction()
+                }
+                .paperFooter()
+            }
+            .navigationTitle("")
+            .paperScreen()
             .navigationDestination(for: UUID.self) { id in
                 if let index = days.firstIndex(where: { $0.id == id }) {
                     DayDetailView(day: $days[index])
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button(action: {
-                        isPresentingSettingsView = true
-                    }) {
-                        Image(systemName: "gearshape")
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { isPresentingSettingsView = true } label: {
+                        Image(systemName: "gearshape").foregroundColor(Paper.ink)
                     }
                     .accessibilityLabel("Settings")
-                }
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Button("Quick Sit") {
-                        isPresentingQuickSit = true
-                    }
-                    Button(action: {
-                        isPresentingNewDayView = true
-                    }) {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("New Day")
                 }
             }
             .sheet(isPresented: $isPresentingNewDayView) {

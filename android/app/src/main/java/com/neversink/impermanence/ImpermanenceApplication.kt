@@ -1,6 +1,7 @@
 package com.neversink.impermanence
 
 import android.app.Application
+import com.neversink.impermanence.domain.audio.BellPlayer
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import com.neversink.impermanence.data.datastore.UnreadableDaysBackup
@@ -26,6 +27,7 @@ class ImpermanenceApplication : Application() {
         UnreadableDaysBackup.directory = java.io.File(filesDir, "unreadable-days")
         TimingService.createNotificationChannel(this)
         SessionEngine.initialize(this)
+        BellPlayer.resumeChimes(this)
         // Re-arm the bell alarm on every process start (an alarm can be lost to a force stop or update).
         runCatching {
             SessionEngine.process(this, SessionEngine.Trigger.APP_START, allowServiceStart = false)

@@ -11,6 +11,7 @@ import UIKit
 struct DayActiveView: View {
     @Binding var day: Day
     @StateObject private var dayTimer: DayTimer
+    @State private var showPast = false
     @ObservedObject private var engine = BellEngine.shared
     @Environment(\.scenePhase) private var scenePhase
 
@@ -30,28 +31,19 @@ struct DayActiveView: View {
     /// schedule: it redraws only when a row or the highlight changes.
     private struct ScheduleListView: View, Equatable {
         let rows: [ScheduleRowData]
-        let theme: Theme
         let use24HourClock: Bool
         let highlightedIndex: Int
+        let showPast: Bool
 
         var body: some View {
-            LazyVStack(spacing: 10) {
-                Text("Schedule")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    SegmentCardView(
-                        segment: row.segment,
-                        startTime: row.startTime,
-                        endTime: row.endTime,
-                        theme: theme,
-                        bell: row.bell,
-                        use24HourClock: use24HourClock,
-                        useTheme: true,
-                        highlighted: index == highlightedIndex
-                    )
+            let hidePast = !showPast && rows.indices.contains(highlightedIndex)
+            let first = hidePast ? highlightedIndex : 0
+            LazyVStack(spacing: 0) {
+                ForEach(Array(rows.enumerated().dropFirst(first)), id: \.element.id) { index, row in
+                    SegmentCardView(segment: row.segment, startTime: row.startTime, endTime: row.endTime,
+                                    bell: row.bell, use24HourClock: use24HourClock,
+                                    highlighted: index == highlightedIndex)
                 }
-                .animation(.easeInOut(duration: 0.25), value: highlightedIndex)
             }
         }
     }
@@ -73,31 +65,29 @@ struct DayActiveView: View {
     }
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16.0)
-                .fill(day.theme.mainColor)
-            VStack(spacing: UIStyle.sectionSpacing) {
-                BellWarningsView(engine: engine)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
                 activeSummary
-                if let elapsed = dayTimer.progress.elapsed, let remaining = dayTimer.progress.remaining {
-                    SegmentProgressView(timeElapsed: elapsed.rounded(.down), timeRemaining: remaining.rounded(.down), theme: day.theme)
-                }
+                BellWarningsView(engine: engine)
                 Divider()
-                    .frame(height: 2)
-                    .overlay(day.theme.accentColor)
-                ScrollView {
-                    ScheduleListView(rows: scheduleRows,
-                                     theme: day.theme,
-                                     use24HourClock: use24HourClock,
-                                     highlightedIndex: dayTimer.segmentIndex)
-                    .equatable()
+                HStack {
+                    Text("Schedule").paperLabel()
+                    Spacer()
+                    if dayTimer.segmentIndex > 0 && day.segments.indices.contains(dayTimer.segmentIndex) {
+                        Button(showPast ? "Hide past" : "Show past") { showPast.toggle() }
+                            .font(.subheadline)
+                            .frame(minHeight: 44)
+                    }
                 }
-                .padding(.horizontal, UIStyle.screenPadding)
-                .padding(.bottom, UIStyle.screenPadding)
+                ScheduleListView(rows: scheduleRows, use24HourClock: use24HourClock,
+                                 highlightedIndex: dayTimer.segmentIndex, showPast: showPast)
+                    .equatable()
             }
+            .padding(22)
         }
-        .padding(UIStyle.screenPadding)
-        .foregroundColor(day.theme.accentColor)
+        .foregroundColor(Paper.ink)
+        .safeAreaInset(edge: .bottom, spacing: 0) { bellMenu.paperFooter() }
+        .paperScreen()
         .onAppear {
             // Being on this screen is "timing this day": start the bell
             // session, or rejoin it if it is already running (resumed at launch).
@@ -129,43 +119,40 @@ struct DayActiveView: View {
             updateIdleTimerBehavior()
             announceSegment(at: index)
         }
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Menu {
-                    Button {
-                        engine.ringNow(day.manualBell)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "play.circle")
-                            Text("Ring now")
-                        }
-                    }
+    }
 
-                    Section("Manual bell sound") {
-                        Picker("Sound", selection: $day.manualBell.soundId) {
-                            ForEach(BellCatalog.sounds) { sound in
-                                Text(sound.displayName).tag(sound.id)
-                            }
-                        }
-                        .pickerStyle(.automatic)
-                    }
-
-                    Section("Chimes") {
-                        Stepper(value: $day.manualBell.numRings, in: 1...12) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "bell")
-                                Text("Chimes: \(day.manualBell.numRings)")
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Manual bell controls", systemImage: "bell")
-                        .labelStyle(.iconOnly)
+    private var bellMenu: some View {
+        Menu {
+            Button {
+                engine.ringNow(day.manualBell)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.circle")
+                    Text("Ring now")
                 }
-                .accessibilityLabel("Manual bell controls")
             }
+
+            Section("Manual bell sound") {
+                Picker("Sound", selection: $day.manualBell.soundId) {
+                    ForEach(BellCatalog.sounds) { sound in
+                        Text(sound.displayName).tag(sound.id)
+                    }
+                }
+                .pickerStyle(.automatic)
+            }
+
+            Section("Chimes") {
+                Stepper(value: $day.manualBell.numRings, in: 1...12) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "bell")
+                        Text("Chimes: \(day.manualBell.numRings)")
+                    }
+                }
+            }
+        } label: {
+            Label("Bell controls", systemImage: "bell").paperAction(outlined: true)
         }
+        .accessibilityLabel("Manual bell controls")
     }
 
     private var scheduleRows: [ScheduleRowData] {
@@ -181,35 +168,48 @@ struct DayActiveView: View {
     }
 
     private var activeSummary: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(statusTitle)
-                .font(.caption)
-                .textCase(.uppercase)
-                .fontWeight(.semibold)
-            Text(dayTimer.segmentText)
-                .font(.title3)
-                .fontWeight(.semibold)
-            if let remaining = dayTimer.progress.remaining {
-                Text("Remaining \(TimeFormatting.formattedDuration(from: remaining))")
-                    .font(.headline)
+        let progress = dayTimer.progress
+        return VStack(alignment: .leading, spacing: 14) {
+            Text(segmentTitle).font(.system(.largeTitle, design: .serif))
+            if let elapsed = progress.elapsed, let remaining = progress.remaining {
+                let time = TimeFormatting.formattedDuration(from: remaining.rounded(.up))
+                Text(time)
+                    .font(.system(size: 52, design: .serif))
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                    .accessibilityLabel("Remaining \(time). Elapsed \(TimeFormatting.formattedDuration(from: elapsed)).")
+                ProgressView(value: elapsed, total: max(1, elapsed + remaining))
+                    .accessibilityHidden(true)
             }
-            if let next = dayTimer.progress.nextBell {
-                Text("Next bell at \(TimeFormatting.formattedTime(from: next, use24HourClock: use24HourClock))")
-                    .font(.subheadline)
+            if let next = nextBell {
+                let time = TimeFormatting.formattedTime(from: next, use24HourClock: use24HourClock)
+                let suffix = Calendar.current.isDateInTomorrow(next) ? " tomorrow" : ""
+                Text("Next bell at \(time)\(suffix)").font(.subheadline)
             }
         }
+        .padding(.top, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(UIStyle.cardPadding)
-        .background(day.theme.accentColor.opacity(0.14))
-        .clipShape(RoundedRectangle(cornerRadius: UIStyle.cardCorner))
-        .accessibilityElement(children: .combine)
     }
 
-    private var statusTitle: String {
+    private var nextBell: Date? {
+        let progress = dayTimer.progress
+        if let next = progress.nextBell { return next }
+        guard case .complete = progress.status, loopDaysSetting,
+              let occurrence = progress.occurrence else { return nil }
+        let calendar = Calendar.autoupdatingCurrent
+        let following = occurrence.date.adding(days: 1, calendar: calendar)
+        let nextDay = DaySchedule.occurrence(of: day, on: following, calendar: calendar)
+        return DaySchedule.events(for: nextDay, of: day).first { $0.instant > occurrence.end }?.instant
+    }
+
+    private var segmentTitle: String {
         switch dayTimer.progress.status {
-        case .empty: return "Empty"
+        case .empty: return "Empty day"
         case .queued: return "Day queued"
-        case .running: return "Now"
+        case .running(let index):
+            let name = dayTimer.day.segments[index].name
+            return name.isEmpty ? "Untitled segment" : name
         case .complete: return "Complete"
         }
     }
@@ -268,8 +268,8 @@ struct BellWarningsView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.yellow.opacity(0.9))
-        .foregroundColor(.black)
+        .background(Paper.wash)
+        .foregroundColor(Paper.ink)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityElement(children: .combine)
     }

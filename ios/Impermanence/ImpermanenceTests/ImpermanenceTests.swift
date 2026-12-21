@@ -236,7 +236,12 @@ final class FakeBellAudio: BellAudioOutput {
     func startKeepAlive() { keepAliveRunning = true }
     func resumeKeepAlive() {}
     func stopKeepAlive() { keepAliveRunning = false }
-    func play(soundId: Int, at instant: Date, now: Date) { plays.append((soundId, instant)) }
+    var acceptsPlayback = true
+    func play(soundId: Int, at instant: Date, now: Date) -> Bool {
+        guard acceptsPlayback else { return false }
+        plays.append((soundId, instant))
+        return true
+    }
     func cancelNotStarted(now: Date) { plays.removeAll { $0.at > now } }
     func reset() {}
 }
@@ -246,7 +251,10 @@ final class FakeBellNotifications: BellNotificationScheduler {
     var pending: [String: BellNotificationRequest] = [:]
     var delivered: [String] = []
     var status = BellNotificationStatus()
-    func add(_ request: BellNotificationRequest) { pending[request.id] = request }
+    var rejectRequests = false
+    func add(_ request: BellNotificationRequest, onFailure: @escaping @MainActor @Sendable () -> Void) {
+        if rejectRequests { onFailure() } else { pending[request.id] = request }
+    }
     func removePending(ids: [String]) { ids.forEach { pending[$0] = nil } }
     func removeAllPending() { pending = [:] }
     func removeAllDelivered() { delivered = [] }
@@ -280,7 +288,7 @@ final class BellEngineTests: XCTestCase {
     func testQuickSitRingsStartNowAndHoldsOneBackupForTheEndBell() {
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 2, endChimes: 3)
         XCTAssertEqual(audio.plays.count, 1, "the first start chime plays at once")
-        clock.now += 2.5
+        clock.now += 2.75
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2, "the second follows 3 s later")
         XCTAssertEqual(Array(notifications.pending.keys), [endID])
@@ -295,20 +303,63 @@ final class BellEngineTests: XCTestCase {
         XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x6.caf")
     }
 
-    func testPlayingABellRemovesItsBackup() {
+    func testFailedBackupRegistrationIsRetried() {
+        notifications.rejectRequests = true
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
-        clock.now += 59.5
+        XCTAssertTrue(engine.registeredNotifications.isEmpty)
+        notifications.rejectRequests = false
+        clock.now += 3
+        engine.tick()
+        XCTAssertNotNil(notifications.pending[endID])
+    }
+
+    func testRejectedPlaybackKeepsBackup() {
+        _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
+        audio.acceptsPlayback = false
+        clock.now += 59.75
+        engine.tick()
+        XCTAssertNotNil(notifications.pending[endID])
+        XCTAssertTrue(engine.audioInterrupted)
+    }
+
+    func testLongQuickSitHoldsItsEndBackupImmediately() {
+        _ = engine.startQuickSit(minutes: 180, soundId: 0, startChimes: 1, endChimes: 1)
+        XCTAssertEqual(notifications.pending[endID]?.fireIn, 10800)
+    }
+
+    /// The main thread blocks from 0.45 s before the bell until it is due. The
+    /// last tick before that must already have withdrawn the backup, or the
+    /// backup and the player both sound.
+    func testBackupIsGoneBeforeAStallJustBeforeTheBell() {
+        _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
+        clock.now += 59.25
+        engine.tick()
+        clock.now += 0.3
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2)
+        XCTAssertNil(notifications.pending[endID])
+    }
+
+    func testPlayingABellRemovesItsBackup() {
+        _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
+        clock.now += 59.25
+        engine.tick()
+        XCTAssertEqual(audio.plays.count, 2)
+        XCTAssertNotNil(notifications.pending[endID], "queued audio still has a backup")
+        clock.now += 0.25
+        engine.tick()
         XCTAssertNil(notifications.pending[endID])
     }
 
     func testLaterEndStrikesKeepTheirBackupAfterTheFirstRings() async {
         // Three end strikes at +60, +63 and +66 s.
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 3)
-        clock.now += 59.5
+        clock.now += 59.25
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2, "the first end strike is handed to the player")
+        XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x3.caf")
+        clock.now += 0.25
+        engine.tick()
         XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x2.caf",
                        "the other two strikes keep a backup, without the first")
         XCTAssertEqual(notifications.pending[endID]?.fireIn ?? 0, 3.5, accuracy: 0.01)
@@ -336,7 +387,7 @@ final class BellEngineTests: XCTestCase {
         for offset in stride(from: 59.0, through: 66.0, by: 0.25) {
             clock.now = start.addingTimeInterval(offset)
             engine.tick()
-            if offset == 62.0 {
+            if offset == 62.75 {
                 XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0.caf", "only the last strike is left to back up")
             }
         }
@@ -421,6 +472,14 @@ final class BellEngineTests: XCTestCase {
 
 final class ImportValidationTests: XCTestCase {
     private func data(_ days: [Day]) throws -> Data { try JSONEncoder().encode(days) }
+
+    func testUnsupportedVersionCannotReplaceDays() throws {
+        let payload = try PortableDayPlanCodec.exportData(days: [Day.openingDay])
+        var envelope = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        envelope["version"] = 999
+        let future = try JSONSerialization.data(withJSONObject: envelope)
+        XCTAssertThrowsError(try PortableDayPlanCodec.importDays(from: future))
+    }
 
     func testRefusesAFileWithNoDays() throws {
         XCTAssertThrowsError(try PortableDayPlanCodec.importDays(from: data([]))) {

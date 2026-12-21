@@ -1,43 +1,44 @@
 package com.neversink.impermanence.ui.screens.days
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.neversink.impermanence.model.Day
 import com.neversink.impermanence.ui.components.DayCard
+import com.neversink.impermanence.ui.components.PaperAction
+import com.neversink.impermanence.ui.components.PaperLabel
 import com.neversink.impermanence.ui.components.deletedMessage
 import com.neversink.impermanence.ui.components.showUndo
 import com.neversink.impermanence.ui.components.undoTimeoutMillis
-import kotlinx.coroutines.launch
 import com.neversink.impermanence.ui.viewmodel.AppUiState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,7 +47,6 @@ fun DaysScreen(
     onDaySelected: (String) -> Unit,
     onQuickSit: () -> Unit,
     onSettings: () -> Unit,
-    onAbout: () -> Unit,
     onAddDay: () -> Unit,
     onDeleteDay: (String) -> Unit,
     onRestoreDay: (Day, Int) -> Unit,
@@ -67,37 +67,28 @@ fun DaysScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            LargeTopAppBar(
-                title = { Text("Days") },
+            TopAppBar(
+                title = {},
                 actions = {
-                    IconButton(onClick = onAbout) {
-                        Icon(imageVector = Icons.Default.Info, contentDescription = "About")
-                    }
                     IconButton(onClick = onSettings) {
-                        Icon(imageVector = Icons.Default.Settings, contentDescription = "Settings")
-                    }
-                    IconButton(onClick = onQuickSit) {
-                        Icon(imageVector = Icons.Default.Timer, contentDescription = "Quick Sit")
+                        Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 }
             )
         },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                modifier = Modifier.semantics { contentDescription = "New Day" },
-                onClick = onAddDay,
-                icon = { Icon(imageVector = Icons.Default.Add, contentDescription = null) },
-                text = { Text("New Day") }
-            )
+        bottomBar = {
+            PaperAction("Quick Sit", onQuickSit, Modifier.semantics { contentDescription = "Quick Sit" }, Icons.Default.Timer)
         }
     ) { innerPadding ->
         val contentPadding = PaddingValues(
             top = innerPadding.calculateTopPadding(),
-            bottom = innerPadding.calculateBottomPadding() + 80.dp,
-            start = 16.dp,
-            end = 16.dp
+            bottom = innerPadding.calculateBottomPadding() + 12.dp,
+            start = 22.dp,
+            end = 22.dp
         )
         DaysList(
+            onAddDay = onAddDay,
+            isLoading = uiState.isLoading,
             days = uiState.days,
             use24HourClock = uiState.use24HourClock,
             contentPadding = contentPadding,
@@ -111,6 +102,8 @@ fun DaysScreen(
 
 @Composable
 private fun DaysList(
+    onAddDay: () -> Unit,
+    isLoading: Boolean,
     days: List<Day>,
     use24HourClock: Boolean,
     contentPadding: PaddingValues,
@@ -118,26 +111,14 @@ private fun DaysList(
     onDeleteDay: (Day, Int) -> Unit,
     onMoveDay: (fromIndex: Int, toIndex: Int) -> Unit
 ) {
-    if (days.isEmpty()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "No days yet. Tap New Day to begin.",
-                style = MaterialTheme.typography.bodyLarge
-            )
+    LazyColumn(modifier = Modifier.padding(contentPadding).fillMaxSize()) {
+        item {
+            Text("Days", style = MaterialTheme.typography.headlineLarge)
+            PaperLabel("Retreat schedules", Modifier.padding(top = 36.dp, bottom = 12.dp))
         }
-        return
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+        if (!isLoading && days.isEmpty()) {
+            item { Text("No days yet. Tap New Day to begin.", Modifier.padding(vertical = 16.dp)) }
+        }
         itemsIndexed(days, key = { _, day -> day.id }) { index, day ->
             DayCard(
                 day = day,
@@ -150,6 +131,14 @@ private fun DaysList(
                 onMoveDown = { if (index < days.lastIndex) onMoveDay(index, index + 1) },
                 onDelete = { onDeleteDay(day, index) }
             )
+            HorizontalDivider()
+        }
+        item {
+            TextButton(onClick = onAddDay, modifier = Modifier.semantics { contentDescription = "New Day" }) {
+                Icon(Icons.Default.Add, null)
+                Spacer(Modifier.width(6.dp))
+                Text("New Day")
+            }
         }
     }
 }

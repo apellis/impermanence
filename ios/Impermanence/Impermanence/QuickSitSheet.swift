@@ -11,6 +11,7 @@ struct QuickSitSheet: View {
     @State private var startChimes = 1
     @State private var endChimes = 1
     @State private var timer: Timer?
+    @State private var showBells = false
     /// The running sit, if any. Its bells are rung by BellEngine; this view
     /// only shows progress.
     @State private var running: TimingSession.QuickSitSession?
@@ -20,7 +21,7 @@ struct QuickSitSheet: View {
 
     private var isRunning: Bool { running != nil }
     private var totalSeconds: Int { running?.durationSeconds ?? minutes * 60 }
-    private let presetDurations = [5, 10, 15, 20, 30, 45, 60, 75, 90]
+    private let presetDurations = [5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180]
 
     var body: some View {
         NavigationStack {
@@ -32,25 +33,28 @@ struct QuickSitSheet: View {
                 }
             }
             .navigationTitle("Quick Sit")
-            .toolbar {
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isRunning {
-                    ToolbarItem(placement: .cancellationAction) {
-                        // Ends the sit; its end bell won't ring.
-                        Button("Cancel", role: .destructive) {
-                            stopTimer()
-                        }
+                    Button(action: stopTimer) {
+                        Text("Cancel").paperAction(outlined: true)
                     }
+                    .frame(maxWidth: 200)
+                    .paperFooter()
                 } else {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") {
-                            stopTimer()
-                            isPresented = false
-                        }
+                    Button(action: startSession) {
+                        Label("Start", systemImage: "play.fill").paperAction()
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Start") {
-                            startSession()
+                    .paperFooter()
+                }
+            }
+            .paperScreen()
+            .toolbar {
+                if !isRunning {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { isPresented = false } label: {
+                            Image(systemName: "chevron.left")
                         }
+                        .accessibilityLabel("Close")
                     }
                 }
             }
@@ -80,127 +84,136 @@ struct QuickSitSheet: View {
 
     /// While the sit runs: a live countdown and progress ring, nothing to fiddle with.
     private var runningView: some View {
-        VStack(spacing: 24) {
-            BellWarningsView(engine: engine)
-                .padding(.horizontal)
-            Spacer(minLength: 0)
-            ZStack {
-                Circle()
-                    .stroke(Color.accentColor.opacity(0.15), lineWidth: 14)
-                Circle()
-                    .trim(from: 0, to: progress)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 14, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 0.25), value: progress)
-                VStack(spacing: 6) {
-                    Text("Time remaining")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(TimeFormatting.formattedDuration(from: TimeInterval(secondsRemaining)))
-                        .font(.system(size: 48, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .minimumScaleFactor(0.5)
-                        .lineLimit(1)
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 16) {
+                    Spacer(minLength: 16)
+                    ZStack {
+                        Circle().stroke(Paper.rule, lineWidth: 3)
+                        Circle().trim(from: 0, to: progress)
+                            .stroke(Paper.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(.linear(duration: 0.25), value: progress)
+                        VStack(spacing: 10) {
+                            Text("Time remaining").paperLabel()
+                            Text(TimeFormatting.formattedDuration(from: TimeInterval(secondsRemaining)))
+                                .font(.system(size: 46, design: .serif))
+                                .monospacedDigit()
+                                .minimumScaleFactor(0.5)
+                                .lineLimit(1)
+                                .foregroundColor(Paper.ink)
+                        }
+                        .padding(20)
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: min(320, max(210, proxy.size.height - 68)))
+                    .padding(.horizontal, 12)
+                    BellWarningsView(engine: engine)
+                    Spacer(minLength: 16)
                 }
-                .padding(28)
-                .accessibilityElement(children: .combine)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                .padding(.horizontal, 22)
             }
-            .frame(maxWidth: 300, maxHeight: 300)
-            .padding(.horizontal, 32)
-            Spacer(minLength: 0)
         }
-        .padding(.vertical)
     }
 
     private var setupForm: some View {
-            Form {
-                Section(header: Text("Duration")) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Stepper(value: $minutes, in: 1...180, step: 1) {
-                            Text("^[\(minutes) minute](inflect: true)")
-                                .font(.headline)
+        ScrollView {
+            VStack(spacing: 28) {
+                Text("Duration").paperLabel()
+                HStack {
+                    adjustButton(delta: -1)
+                    Text("\(minutes) min")
+                        .font(.system(size: 40, design: .serif))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(Text("^[\(minutes) minute](inflect: true)"))
+                        .accessibilityAction(named: "Subtract 5 minutes") { adjustMinutes(by: -5) }
+                        .accessibilityAction(named: "Add 5 minutes") { adjustMinutes(by: 5) }
+                    adjustButton(delta: 1)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(presetDurations, id: \.self) { preset in
+                            presetButton(for: preset)
                         }
-                        .disabled(isRunning)
-
-                        LazyVGrid(columns: adjustmentColumns, alignment: .leading, spacing: 8) {
-                            adjustButton(label: "−5", systemImage: "minus.circle.fill", delta: -5)
-                            adjustButton(label: "−1", systemImage: "minus.circle", delta: -1)
-                            adjustButton(label: "+1", systemImage: "plus.circle", delta: 1)
-                            adjustButton(label: "+5", systemImage: "plus.circle.fill", delta: 5)
-                        }
-
-                        LazyVGrid(columns: quickDurationColumns, alignment: .leading, spacing: 12) {
-                            ForEach(presetDurations, id: \.self) { preset in
-                                presetButton(for: preset)
+                    }
+                }
+                VStack(spacing: 14) {
+                    Divider()
+                    DisclosureGroup(isExpanded: $showBells) {
+                        bellOptions
+                    } label: {
+                        ViewThatFits(in: .horizontal) {
+                            HStack {
+                                Text(BellCatalog.sound(for: selectedBell).displayName).fixedSize()
+                                Spacer()
+                                chimeSummary.fixedSize()
+                            }
+                            VStack(alignment: .leading) {
+                                Text(BellCatalog.sound(for: selectedBell).displayName)
+                                chimeSummary
                             }
                         }
+                        .frame(minHeight: 44)
                     }
+                    Divider()
                 }
-
-                Section(header: Text("Bell")) {
-                    Picker("Sound", selection: $selectedBell) {
-                        ForEach(BellCatalog.sounds) { sound in
-                            Text(sound.displayName).tag(sound.id)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .disabled(isRunning)
-
-                    Stepper(value: $startChimes, in: 1...12) {
-                        Label("Start chimes: \(startChimes)", systemImage: "bell")
-                    }
-                    .disabled(isRunning)
-
-                    Stepper(value: $endChimes, in: 1...12) {
-                        Label("End chimes: \(endChimes)", systemImage: "bell")
-                    }
-                    .disabled(isRunning)
-                }
-
+                BellWarningsView(engine: engine)
             }
+            .foregroundColor(Paper.ink)
+            .padding(22)
+        }
+    }
+
+    private var chimeSummary: some View {
+        Text("\(startChimes) at start · \(endChimes) at end")
+            .font(.footnote)
+            .foregroundColor(Paper.muted)
+    }
+
+    private var bellOptions: some View {
+        VStack(spacing: 12) {
+            if BellCatalog.sounds.count > 1 {
+                Picker("Sound", selection: $selectedBell) {
+                    ForEach(BellCatalog.sounds) { sound in
+                        Text(sound.displayName).tag(sound.id)
+                    }
+                }
+            }
+            Stepper("Start chimes: \(startChimes)", value: $startChimes, in: 1...12)
+            Stepper("End chimes: \(endChimes)", value: $endChimes, in: 1...12)
+        }
+        .padding(.vertical, 12)
     }
 
     private func adjustMinutes(by delta: Int) {
         minutes = max(1, min(180, minutes + delta))
     }
 
-    private var adjustmentColumns: [GridItem] {
-        [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
-    }
-
-    private var quickDurationColumns: [GridItem] {
-        [GridItem(.adaptive(minimum: 72), spacing: 8)]
-    }
-
     private func presetButton(for preset: Int) -> some View {
-        Button(action: { minutes = preset }) {
-            Text("\(preset) min")
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .foregroundColor(minutes == preset ? .white : .accentColor)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule()
-                        .fill(minutes == preset ? Color.accentColor : Color.accentColor.opacity(0.15))
-                )
+        let chosen = minutes == preset
+        return Button { minutes = preset } label: {
+            Text("\(preset)")
+                .foregroundColor(chosen ? Paper.inverse : Paper.ink)
+                .frame(minWidth: 56, minHeight: 46)
+                .background(chosen ? Paper.accent : Paper.wash, in: RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
-        .disabled(isRunning)
         .accessibilityLabel("Set quick sit to \(preset) minutes")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 
-    private func adjustButton(label: String, systemImage: String, delta: Int) -> some View {
-        Button(action: { adjustMinutes(by: delta) }) {
-            Label(label, systemImage: systemImage)
-                .font(.subheadline)
-                .labelStyle(.titleAndIcon)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private func adjustButton(delta: Int) -> some View {
+        Button { adjustMinutes(by: delta) } label: {
+            Image(systemName: delta < 0 ? "minus" : "plus")
+                .frame(width: 48, height: 48)
+                .overlay(Circle().stroke(Paper.rule))
+                .contentShape(Circle())
         }
-        .buttonStyle(.bordered)
-        .tint(.accentColor)
-        .disabled(isRunning)
-        .accessibilityLabel(delta > 0 ? "Add \(delta) minutes" : "Subtract \(-delta) minutes")
+        .disabled(delta < 0 ? minutes == 1 : minutes == 180)
+        .accessibilityLabel(delta < 0 ? "Subtract one minute" : "Add one minute")
     }
 
     private var progress: Double {

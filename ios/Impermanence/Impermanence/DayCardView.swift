@@ -17,23 +17,23 @@ struct DayCardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading) {
-            Text(day.name)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            HStack {
+        HStack(spacing: 14) {
+            Circle().fill(day.theme.mainColor).frame(width: 13, height: 13)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(day.name)
+                    .font(.body)
+                    .foregroundColor(Paper.ink)
+                    .accessibilityAddTraits(.isHeader)
                 if let rangeText = timeRangeText {
-                    Label(rangeText, systemImage: "clock")
+                    Text(rangeText)
+                        .font(.subheadline)
+                        .foregroundColor(Paper.muted)
                         .accessibilityLabel(Text("\(rangeText), ^[\(day.segments.count) segment](inflect: true)"))
-                        .labelStyle(.trailingIcon)
                 }
-                Spacer()
             }
-            .font(.caption)
         }
-        .padding()
-        .foregroundColor(day.theme.accentColor)
+        .padding(.vertical, 12)
     }
 
     private var timeRangeText: String? {
@@ -51,7 +51,7 @@ struct DayCardView_Previews: PreviewProvider {
     static var day = Day.fullDay
     static var previews: some View {
         DayCardView(day: day)
-            .background(day.theme.mainColor)
+            .background(Paper.background)
             .previewLayout(.fixed(width: 400, height: 60))
     }
 }

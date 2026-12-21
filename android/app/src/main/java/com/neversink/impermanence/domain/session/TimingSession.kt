@@ -25,7 +25,10 @@ sealed class TimingSession {
         val loopDays: Boolean,
         /** ISO-8601 local date of the occurrence currently being timed. */
         val anchorDate: String,
-        override val handledThroughMillis: Long
+        override val handledThroughMillis: Long,
+        // Stable within an occurrence even when its UTC offset changes.
+        // -2 means none, -1 the start, 0 onward a segment end.
+        val handledSegmentIndex: Int = -2
     ) : TimingSession()
 
     @Serializable

@@ -12,7 +12,7 @@ import java.time.ZoneId
  * [TimingSession.handledThroughMillis] guarantees a bell event rings at most once.
  *
  * Rules (docs/BEHAVIOR.md):
- * - Nothing at or before the session's open instant ever rings (no backfill).
+ * - Nothing before the session's open instant ever rings (no backfill).
  * - A due event rings only if it is at most [LATE_GRACE_MILLIS] late, and only the most recent one;
  *   older missed events are skipped silently. All chimes of an event ring or none do.
  */
@@ -41,15 +41,20 @@ object SessionPlanner {
         val day = session.day
         var date = LocalDate.parse(session.anchorDate)
         var handled = session.handledThroughMillis
+        var throughIndex = session.handledSegmentIndex
         var ring: Ring? = null
         val skipped = mutableListOf<String>()
 
         // Bound the loop defensively; each pass either rolls to a strictly later date or stops.
         repeat(MAX_ROLLOVERS_PER_PASS) {
             val occurrence = DaySchedule.occurrence(day, date, zone)
-                ?: return Result(session.copy(anchorDate = date.toString(), handledThroughMillis = handled), null, null)
-            val due = DaySchedule.events(day, occurrence)
-                .filter { it.atMillis > handled && it.atMillis <= nowMillis }
+                ?: return Result(session.copy(anchorDate = date.toString(), handledThroughMillis = handled, handledSegmentIndex = throughIndex), null, null)
+            val events = DaySchedule.events(day, occurrence)
+            // Remember events before opening too, even if none have rung yet.
+            events.lastOrNull { it.atMillis <= handled }?.let {
+                throughIndex = maxOf(throughIndex, it.segmentIndex)
+            }
+            val due = events.filter { it.segmentIndex > throughIndex && it.atMillis > handled && it.atMillis <= nowMillis }
             if (due.isNotEmpty()) {
                 val latest = due.last()
                 due.dropLast(1).forEach { skipped += it.key }
@@ -59,16 +64,18 @@ object SessionPlanner {
                 } else {
                     skipped += latest.key
                 }
-                handled = maxOf(handled, latest.atMillis)
+                handled = latest.atMillis
+                throughIndex = latest.segmentIndex
             }
             val next = DaySchedule.effectiveDate(day, date, nowMillis, zone, session.loopDays)
             if (next == date) {
-                val updated = session.copy(anchorDate = date.toString(), handledThroughMillis = handled)
+                val updated = session.copy(anchorDate = date.toString(), handledThroughMillis = handled, handledSegmentIndex = throughIndex)
                 return Result(updated, ring, nextDayWake(updated, zone), skipped)
             }
             date = next
+            throughIndex = -2
         }
-        val updated = session.copy(anchorDate = date.toString(), handledThroughMillis = handled)
+        val updated = session.copy(anchorDate = date.toString(), handledThroughMillis = handled, handledSegmentIndex = throughIndex)
         return Result(updated, ring, nextDayWake(updated, zone), skipped)
     }
 
@@ -77,7 +84,9 @@ object SessionPlanner {
         val day = session.day
         val date = LocalDate.parse(session.anchorDate)
         val occurrence = DaySchedule.occurrence(day, date, zone) ?: return null
-        DaySchedule.events(day, occurrence).firstOrNull { it.atMillis > session.handledThroughMillis }
+        DaySchedule.events(day, occurrence).firstOrNull {
+            it.segmentIndex > session.handledSegmentIndex && it.atMillis > session.handledThroughMillis
+        }
             ?.let { return it.atMillis }
         if (!session.loopDays) return null
         // All of this occurrence is handled. The next bell is the first one of a later occurrence. The

@@ -1,12 +1,9 @@
 package com.neversink.impermanence.ui.screens.detail
 
-import com.neversink.impermanence.ui.components.ThemeSwatch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,22 +12,30 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.neversink.impermanence.model.Day
+import com.neversink.impermanence.ui.components.BellHealthBanner
+import com.neversink.impermanence.ui.components.PaperAction
+import com.neversink.impermanence.ui.components.PaperLabel
 import com.neversink.impermanence.ui.components.SegmentCard
+import com.neversink.impermanence.ui.components.ThemeSwatch
 import com.neversink.impermanence.util.TimeFormatting
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -42,18 +47,20 @@ fun DayDetailScreen(
     onStart: () -> Unit,
     onBack: () -> Unit
 ) {
+    val schedule = remember(day) { day.segmentSchedule() }
     Scaffold(
+        bottomBar = { PaperAction("Start or Resume Day", onStart, icon = Icons.Default.PlayArrow) },
         topBar = {
-            TopAppBar(
-                title = { Text(day.name) },
+            CenterAlignedTopAppBar(
+                title = { Text(day.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(onClick = onEdit) {
-                        Icon(imageVector = Icons.Default.Edit, contentDescription = "Edit")
+                    TextButton(onClick = onEdit, modifier = Modifier.semantics { contentDescription = "Edit" }) {
+                        Text("Edit")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors()
@@ -64,33 +71,16 @@ fun DayDetailScreen(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 24.dp)
         ) {
-            item {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = onStart) {
-                        Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text("Start or Resume Day")
-                    }
-                }
-            }
-
-            item {
-                DayInfo(day = day, use24HourClock = use24HourClock)
-            }
-
+            item { DayInfo(day, use24HourClock) }
             itemsIndexed(day.segments, key = { _, segment -> segment.id }) { index, segment ->
-                val schedule = day.segmentSchedule()[index]
                 SegmentCard(
                     segment = segment,
-                    startTimeSeconds = schedule.first,
-                    endTimeSeconds = schedule.second,
+                    startTimeSeconds = schedule[index].first,
+                    endTimeSeconds = schedule[index].second,
                     bell = segment.resolvedBell(day.defaultBell),
-                    theme = day.theme,
                     use24HourClock = use24HourClock,
-                    highlighted = false,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -101,22 +91,22 @@ fun DayDetailScreen(
 @Composable
 private fun DayInfo(day: Day, use24HourClock: Boolean) {
     val (startSeconds, endSeconds) = day.startEndTimeSeconds
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        InfoRow(label = "Schedule", value = "${TimeFormatting.formattedTimeFromSeconds(startSeconds, use24HourClock)} – ${TimeFormatting.formattedTimeFromSeconds(endSeconds, use24HourClock)}")
-        InfoRow(label = "Theme", value = day.theme.displayName) { ThemeSwatch(day.theme) }
-        InfoRow(label = "Segments", value = day.segments.size.toString())
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String, leading: (@Composable () -> Unit)? = null) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(text = label, fontWeight = FontWeight.SemiBold)
-        Spacer(modifier = Modifier.weight(1f))
-        if (leading != null) {
-            leading()
-            Spacer(modifier = Modifier.width(8.dp))
+    val start = TimeFormatting.formattedTimeFromSeconds(startSeconds, use24HourClock)
+    val end = TimeFormatting.formattedTimeFromSeconds(endSeconds, use24HourClock)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            ThemeSwatch(day.theme)
+            PaperLabel(day.theme.displayName, Modifier.padding(start = 8.dp))
         }
-        Text(text = value)
+        Text("$start – $end", style = MaterialTheme.typography.headlineSmall)
+        val count = day.segments.size
+        val chimes = day.startBell.numRings
+        val segments = if (count == 1) "1 segment" else "$count segments"
+        val bells = if (chimes == 1) "1 chime" else "$chimes chimes"
+        Text("$segments · Starts with $bells", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        BellHealthBanner()
+        HorizontalDivider(Modifier.padding(top = 6.dp))
+        PaperLabel("Schedule", Modifier.padding(vertical = 8.dp))
     }
 }

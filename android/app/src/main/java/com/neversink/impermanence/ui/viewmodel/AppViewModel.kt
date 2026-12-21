@@ -1,6 +1,10 @@
 package com.neversink.impermanence.ui.viewmodel
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.CancellationException
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.neversink.impermanence.data.repository.DayRepository
@@ -10,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
+import java.io.IOException
 import kotlinx.coroutines.launch
 
 data class AppUiState(
@@ -30,6 +36,11 @@ class AppViewModel(
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
 
     init {
+        load()
+    }
+
+    fun load() {
+        _uiState.value = _uiState.value.copy(errorMessage = null, isLoading = true)
         viewModelScope.launch {
             combine(
                 dayRepository.days,
@@ -43,6 +54,11 @@ class AppViewModel(
                     loopDays = loop,
                     keepScreenAwakeDuringDay = keepAwake,
                     isLoading = false
+                )
+            }.catch { error ->
+                if (error !is IOException) throw error
+                _uiState.value = _uiState.value.copy(
+                    errorMessage = "Check available storage and try again. Your original file has not been replaced."
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -62,9 +78,21 @@ class AppViewModel(
         }
     }
 
-    fun overwriteDays(days: List<Day>) {
+    var pendingImport by mutableStateOf<List<Day>?>(null)
+
+    fun confirmImport(onComplete: (Exception?) -> Unit) {
+        val days = pendingImport ?: return
+        pendingImport = null
         viewModelScope.launch {
-            dayRepository.overwrite(days)
+            val error = try {
+                dayRepository.overwrite(days)
+                null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failure
+            }
+            onComplete(error)
         }
     }
 
