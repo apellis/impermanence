@@ -85,7 +85,7 @@ final class ImpermanenceUITests: XCTestCase {
         allowNotificationsIfAsked()
 
         // While it runs: a live countdown, and Cancel is the only way out.
-        XCTAssertTrue(app.staticTexts["Time remaining"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["TIME REMAINING"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Close"].exists)
         let cancelButton = app.buttons["Cancel"]
         XCTAssertTrue(cancelButton.exists)
