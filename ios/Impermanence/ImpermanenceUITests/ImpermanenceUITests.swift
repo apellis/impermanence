@@ -104,7 +104,7 @@ final class ImpermanenceUITests: XCTestCase {
         snap("ios-quicksit-running")
         print("HIER-BEGIN\n" + app.debugDescription + "\nHIER-END")
         // While it runs: a live countdown, and Cancel is the only way out.
-        XCTAssertTrue(app.staticTexts["Time remaining"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["TIME REMAINING"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Close"].exists)
         let cancelButton = app.buttons["Cancel"]
         XCTAssertTrue(cancelButton.exists)

@@ -42,6 +42,15 @@ object SessionEngine {
     private val _nextWakeMillis = MutableStateFlow<Long?>(null)
     val nextWakeMillis: StateFlow<Long?> = _nextWakeMillis.asStateFlow()
 
+    private val _strikesUntilMillis = MutableStateFlow<Long?>(null)
+    /**
+     * Until when the foreground service must keep the process alive for the later chimes of the bell that
+     * is ringing, or null when none is to come. A Quick Sit's session ends at the first chime of its end
+     * bell. If the service stopped then, Android could kill the process between chimes, and the backup
+     * alarm's cold start makes the next chime seconds late.
+     */
+    val strikesUntilMillis: StateFlow<Long?> = _strikesUntilMillis.asStateFlow()
+
     private val _alarmMode = MutableStateFlow<BellAlarmScheduler.Mode?>(null)
     val alarmMode: StateFlow<BellAlarmScheduler.Mode?> = _alarmMode.asStateFlow()
 
@@ -128,15 +137,19 @@ object SessionEngine {
     }
 
     private fun processLocked(context: Context, store: SessionStore, trigger: Trigger, allowServiceStart: Boolean) {
+        val nowMillis = now()
+        // Over, or the clock was set back so the instant means nothing.
+        _strikesUntilMillis.value?.let { until ->
+            if (nowMillis >= until || until - nowMillis > MAX_STRIKES_MILLIS) _strikesUntilMillis.value = null
+        }
         val session = store.load()
         if (session == null) {
             BellAlarmScheduler.cancel(context)
             _session.value = null
             _nextWakeMillis.value = null
-            serviceController.stop(context)
+            stopServiceUnlessStriking(context, allowServiceStart)
             return
         }
-        val nowMillis = now()
         val result = SessionPlanner.process(session, nowMillis, zone())
         val log = RingLog(context)
         if (result.session == null) store.clear() else store.save(result.session)
@@ -157,7 +170,14 @@ object SessionEngine {
         _nextWakeMillis.value = next
         _session.value = result.session
         when {
-            result.session == null -> serviceController.stop(context)
+            result.session == null -> stopServiceUnlessStriking(context, allowServiceStart)
+            allowServiceStart -> serviceController.ensureRunning(context)
+        }
+    }
+
+    private fun stopServiceUnlessStriking(context: Context, allowServiceStart: Boolean) {
+        when {
+            _strikesUntilMillis.value == null -> serviceController.stop(context)
             allowServiceStart -> serviceController.ensureRunning(context)
         }
     }
@@ -166,6 +186,10 @@ object SessionEngine {
         // MediaPlayer runs asynchronously. A successful request does not prove audible output.
         val outcome = try {
             bellOutput.ring(context, ring.bell)
+            val laterChimes = ring.bell.sanitized().numRings - 1
+            if (laterChimes > 0) {
+                _strikesUntilMillis.value = now + laterChimes * BellPlayer.CHIME_SPACING_MILLIS + STRIKE_MARGIN_MILLIS
+            }
             "requested"
         } catch (failure: Exception) {
             Log.e(LOG_TAG, "Bell output failed for ${ring.key}", failure)
@@ -177,6 +201,7 @@ object SessionEngine {
     private fun endInternal(context: Context, store: SessionStore, reason: EndReason) {
         val existing = store.load()
         store.clear()
+        _strikesUntilMillis.value = null
         BellAlarmScheduler.cancel(context)
         bellOutput.cancelPending()
         _session.value = null
@@ -186,6 +211,10 @@ object SessionEngine {
         }
         if (reason != EndReason.REPLACED) serviceController.stop(context)
     }
+
+    /** Time for the last chime to start before the service lets go. */
+    private const val STRIKE_MARGIN_MILLIS = 1_000L
+    private const val MAX_STRIKES_MILLIS = 11 * BellPlayer.CHIME_SPACING_MILLIS + STRIKE_MARGIN_MILLIS
 
     /** Lets the engine start and stop the foreground service; replaced in tests. */
     interface ServiceController {

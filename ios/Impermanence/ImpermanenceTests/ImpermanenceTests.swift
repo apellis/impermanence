@@ -328,9 +328,22 @@ final class BellEngineTests: XCTestCase {
         XCTAssertEqual(notifications.pending[endID]?.fireIn, 10800)
     }
 
+    /// The main thread blocks from 0.45 s before the bell until it is due. The
+    /// last tick before that must already have withdrawn the backup, or the
+    /// backup and the player both sound.
+    func testBackupIsGoneBeforeAStallJustBeforeTheBell() {
+        _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
+        clock.now += 59.25
+        engine.tick()
+        clock.now += 0.3
+        engine.tick()
+        XCTAssertEqual(audio.plays.count, 2)
+        XCTAssertNil(notifications.pending[endID])
+    }
+
     func testPlayingABellRemovesItsBackup() {
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1)
-        clock.now += 59.5
+        clock.now += 59.25
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2)
         XCTAssertNotNil(notifications.pending[endID], "queued audio still has a backup")
@@ -342,7 +355,7 @@ final class BellEngineTests: XCTestCase {
     func testLaterEndStrikesKeepTheirBackupAfterTheFirstRings() async {
         // Three end strikes at +60, +63 and +66 s.
         _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 3)
-        clock.now += 59.5
+        clock.now += 59.25
         engine.tick()
         XCTAssertEqual(audio.plays.count, 2, "the first end strike is handed to the player")
         XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x3.caf")
@@ -350,7 +363,7 @@ final class BellEngineTests: XCTestCase {
         engine.tick()
         XCTAssertEqual(notifications.pending[endID]?.soundFile, "bell_0_x2.caf",
                        "the other two strikes keep a backup, without the first")
-        XCTAssertEqual(notifications.pending[endID]?.fireIn ?? 0, 3.25, accuracy: 0.01)
+        XCTAssertEqual(notifications.pending[endID]?.fireIn ?? 0, 3.5, accuracy: 0.01)
 
         // A call takes the audio just after the first strike and lasts past the catch-up window.
         clock.now += 1
@@ -541,32 +554,14 @@ final class DoubleBellRepro: XCTestCase {
         let old = center.delegate
         let recorder = FiredRecorder()
         center.delegate = recorder
-        defer { center.delegate = old; ChimePlanner.handoffLead = 0.35 }
-
-        // A. The notification center alone: withdrawn this long before it is due, does it still fire?
-        for lead in [0.0, 0.02, 0.05, 0.1, 0.2, 0.35, 0.7] {
-            recorder.fired = []
-            let n = 8
-            for i in 0..<n {
-                let content = UNMutableNotificationContent()
-                content.title = "repro"
-                let fireIn = 2 + Double(i) * 0.4
-                try await center.add(UNNotificationRequest(identifier: "r\(i)", content: content,
-                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: fireIn, repeats: false)))
-                DispatchQueue.main.asyncAfter(deadline: .now() + fireIn - lead) {
-                    center.removePendingNotificationRequests(withIdentifiers: ["r\(i)"])
-                }
-            }
-            try await Task.sleep(nanoseconds: 7_000_000_000)
-            print("REPRO A lead=\(lead) fired=\(recorder.fired.count)/\(n)")
-        }
+        defer { center.delegate = old }
 
         // B. The whole engine: a sit whose end bell is 3 s away. The main thread is blocked for
         // `stall` seconds, starting at a different phase before the bell in each trial.
-        for lead in [0.35, 0.7] {
-            ChimePlanner.handoffLead = lead
-            for stall in [0.0, 0.1, 0.2, 0.4] {
-                let trials = 10
+        do {
+            let lead = ChimePlanner.handoffLead
+            for stall in [0.0, 0.2, 0.4] {
+                let trials = stall == 0.4 ? 30 : 10
                 var doubles = 0, silent = 0
                 for t in 0..<trials {
                     recorder.fired = []
@@ -574,7 +569,7 @@ final class DoubleBellRepro: XCTestCase {
                     let engine = BellEngine(audio: audio, notifications: GrantedNotifications(),
                         state: BellStateFile(url: FileManager.default.temporaryDirectory.appendingPathComponent("r-\(UUID()).json")),
                         defaults: UserDefaults(suiteName: "repro-\(UUID())")!, clock: { Date() }, observeSystem: false)
-                    let started = Date().addingTimeInterval(-57 - Double(t) * 0.025)
+                    let started = Date().addingTimeInterval(-57 - Double(t % 10) * 0.025)
                     let end = started.addingTimeInterval(60)
                     _ = engine.startQuickSit(minutes: 1, soundId: 0, startChimes: 1, endChimes: 1, now: started)
                     if stall > 0 {

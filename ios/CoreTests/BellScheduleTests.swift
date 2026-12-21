@@ -298,7 +298,7 @@ final class BellScheduleTests: XCTestCase {
             let notes = DaySchedule.chimes(for: s.events(day: nil, window: start...end, calendar: .current))
             let handled: Set<String> = ["quicksit.start.0"]
             let queued = ["quicksit.end.0": end]
-            for offset in [-0.75, -0.25] {
+            for offset in [-0.75, -0.65, -0.25] {
                 let now = end.addingTimeInterval(offset)
                 let excluded = ChimePlanner.backupExclusions(handled: handled, queued: queued, now: now)
                 let groups = ChimePlanner.notificationGroups(chimes: notes, handled: excluded, sessionStart: start, now: now)

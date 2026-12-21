@@ -96,7 +96,6 @@ struct QuickSitSheet: View {
                             .animation(.linear(duration: 0.25), value: progress)
                         VStack(spacing: 10) {
                             Text("Time remaining").paperLabel()
-                                .accessibilityLabel("Time remaining")
                             Text(TimeFormatting.formattedDuration(from: TimeInterval(secondsRemaining)))
                                 .font(.system(size: 46, design: .serif))
                                 .monospacedDigit()

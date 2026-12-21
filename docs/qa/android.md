@@ -15,13 +15,13 @@ time shown.
 ## Install and first launch
 
 * **INS-1** A clean install opens on Days with "Opening Day" and "Full Day".
-* **INS-2** Opening a day for the first time asks for notifications. Allow
-  them, and fix anything the timing screen warns about. Then no warning shows
-  on the active-day screen.
+* **INS-2** Starting a day or a sit for the first time asks for notifications
+  (Android 13 and later). Allow them, and fix anything the day's own page warns
+  about. Then no warning shows there or on the active-day screen.
 * **INS-3-android** An upgrade over the previous release keeps every day and
   setting.
-* **INS-4-android** On Android 12 and later, the app's colors follow the
-  wallpaper (dynamic color). Day theme colors don't change.
+* **INS-4-android** The app uses its own warm paper colors, light and dark,
+  whatever the wallpaper. Each day keeps its theme color as a small marker.
 
 ## Bells with screen on
 
@@ -160,8 +160,8 @@ time shown.
 * **PWR-2** A locked 1-hour session uses a reasonable amount of battery. Note
   the percentage.
 * **PWR-3-android** With battery optimization on for Impermanence (the default
-  after install), the timing screen warns about it. "Turn off for
-  Impermanence" opens the system prompt, and the warning goes away after you
-  allow it.
+  after install), the day's page and the Quick Sit setup mention it, and the
+  timing screen doesn't. "Turn off for Impermanence" or "Review" opens the
+  system prompt, and the note goes away after you allow it.
 * **PWR-4-android** On a Samsung or Pixel, with the maker's battery saving left
   at its default, a locked 1-hour session rings every bell on time.

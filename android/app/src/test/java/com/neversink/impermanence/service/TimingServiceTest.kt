@@ -80,6 +80,19 @@ class TimingServiceTest {
     }
 
     @Test
+    fun `the service stays in front while a finished sit's end chimes ring`() {
+        SessionEngine.startQuickSit(context, 60_000L, 0, 1, 3)
+        now += 60_000L
+        BellAlarmReceiver().onReceive(context, Intent(BellAlarmScheduler.ACTION_BELL_ALARM))
+        assertNull(SessionEngine.session.value)
+        val controller = Robolectric.buildService(TimingService::class.java, Intent(context, TimingService::class.java))
+        val service = controller.create().startCommand(0, 1).get()
+        assertEquals("Quick Sit", shadowOf(service).lastForegroundNotification?.extras?.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertTrue(!shadowOf(service).isStoppedBySelf)
+        controller.destroy()
+    }
+
+    @Test
     fun `with no session the service stops instead of showing a notification`() {
         val controller = Robolectric.buildService(TimingService::class.java, Intent(context, TimingService::class.java))
         val service = controller.create().startCommand(0, 1).get()

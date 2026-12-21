@@ -256,6 +256,42 @@ class SessionEngineTest {
     }
 
     @Test
+    fun `the service keeps the process alive until the last end chime of a quick sit`() {
+        now = at(10, 0)
+        SessionEngine.startQuickSit(context, 60_000L, soundId = 0, startChimes = 1, endChimes = 3)
+        val stopsBefore = services.stopCount
+        now = at(10, 1)
+        fireAlarm()
+        assertEquals(Bell(0, 3), bells.rings.last())
+        assertNull(SessionEngine.session.value)
+        // Chimes at +3 s and +6 s are still to come. Stopping now would let Android kill the process.
+        for (second in listOf(1, 3, 6)) {
+            now = at(10, 1, second)
+            SessionEngine.process(context, SessionEngine.Trigger.SERVICE_TICK, allowServiceStart = false)
+            assertEquals("stopped at +$second s", stopsBefore, services.stopCount)
+        }
+        now = at(10, 1, 7)
+        SessionEngine.process(context, SessionEngine.Trigger.SERVICE_TICK, allowServiceStart = false)
+        assertTrue(services.stopCount > stopsBefore)
+        assertNull(SessionEngine.strikesUntilMillis.value)
+        assertEquals("the end bell is requested once", 2, bells.rings.size)
+    }
+
+    @Test
+    fun `stopping during the end chimes cancels the rest and releases the service`() {
+        now = at(10, 0)
+        SessionEngine.startQuickSit(context, 60_000L, soundId = 0, startChimes = 1, endChimes = 3)
+        now = at(10, 1)
+        fireAlarm()
+        val cancels = bells.cancelCount
+        val stops = services.stopCount
+        SessionEngine.end(context, SessionEngine.EndReason.NOTIFICATION_STOP)
+        assertTrue(bells.cancelCount > cancels)
+        assertTrue(services.stopCount > stops)
+        assertNull(SessionEngine.strikesUntilMillis.value)
+    }
+
+    @Test
     fun `cancelling a quick sit means no end bell`() {
         now = at(10, 0)
         SessionEngine.startQuickSit(context, 60_000L, 0, 1, 1)

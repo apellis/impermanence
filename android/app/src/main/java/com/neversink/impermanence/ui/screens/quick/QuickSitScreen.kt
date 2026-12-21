@@ -78,6 +78,7 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickSitScreen(
+    onStarted: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -141,6 +142,7 @@ fun QuickSitScreen(
             startChimes = startChimes,
             endChimes = endChimes
         )
+        onStarted()
     }
 
     val setupScroll = rememberScrollState()
