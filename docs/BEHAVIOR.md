@@ -105,7 +105,8 @@ it should and never when it shouldn't.
     use more power, plugged in or not.
 - Bells are **just sounds**. They don't fill the notification list.
   Android's only notification is the ongoing timer notification, with Stop.
-  Permission is requested when the person opts into timer controls. The
+  Permission is requested the first time the person starts a day or a sit,
+  and after that only from the notification card before timing. The
   in-process player and a separate wake-up alarm share one persisted queue
   for later strikes within the same boot. Stop clears that queue. The
   foreground service stays until a bell's last chime has started, even after

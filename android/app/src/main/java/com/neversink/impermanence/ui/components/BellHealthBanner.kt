@@ -43,6 +43,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.neversink.impermanence.R
 import com.neversink.impermanence.service.BellAlarmScheduler
 import com.neversink.impermanence.service.SessionEngine
+import com.neversink.impermanence.service.TimingService
 import com.neversink.impermanence.util.LaunchedWhileStarted
 import kotlinx.coroutines.delay
 
@@ -156,6 +157,31 @@ fun BellHealthBanner(modifier: Modifier = Modifier, timing: Boolean = false) {
                         }
                     }
                 }) { Text(if (canRequest) "Allow timer controls" else "Notification settings") }
+            }
+        }
+    }
+}
+
+/**
+ * Returns a callback for when the person starts a day or a sit. The first time, on Android 13 and later,
+ * it asks for the notification permission, so the lock screen countdown and Stop work. It never asks
+ * again on its own; the health card keeps offering it.
+ */
+@Composable
+fun rememberTimerControlsRequest(): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // The timer notification was posted before the permission existed, so post it again.
+        if (granted && SessionEngine.session.value != null) TimingService.Controller.ensureRunning(context)
+    }
+    return remember(context, launcher) {
+        {
+            val prefs = context.getSharedPreferences("prompts", Context.MODE_PRIVATE)
+            val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !NotificationManagerCompat.from(context).areNotificationsEnabled()
+            if (needed && !prefs.getBoolean("timer_controls_asked", false)) {
+                prefs.edit().putBoolean("timer_controls_asked", true).apply()
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

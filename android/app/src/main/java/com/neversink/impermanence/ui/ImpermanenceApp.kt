@@ -12,6 +12,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.neversink.impermanence.domain.session.TimingSession
 import com.neversink.impermanence.service.SessionEngine
+import com.neversink.impermanence.ui.components.rememberTimerControlsRequest
 
 import android.widget.Toast
 import com.neversink.impermanence.data.datastore.UnreadableDaysBackup
@@ -244,6 +245,8 @@ private fun AppContent(appContainer: AppContainer) {
         }
     }
 
+    val requestTimerControls = rememberTimerControlsRequest()
+
     // Each screen's own Scaffold handles system bar insets; a second Scaffold here doubled them.
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         NavHost(
@@ -275,7 +278,10 @@ private fun AppContent(appContainer: AppContainer) {
                         day = day,
                         use24HourClock = uiState.use24HourClock,
                         onEdit = { navController.navigate("${Destinations.DayEdit}?dayId=${Uri.encode(day.id)}") },
-                        onStart = { navController.navigate("${Destinations.DayActive}/${Uri.encode(day.id)}") },
+                        onStart = {
+                            navController.navigate("${Destinations.DayActive}/${Uri.encode(day.id)}")
+                            requestTimerControls()
+                        },
                         onBack = { navController.popBackStack() }
                     )
                 } else {
@@ -338,6 +344,7 @@ private fun AppContent(appContainer: AppContainer) {
 
             composable(Destinations.QuickSit) {
                 QuickSitScreen(
+                    onStarted = requestTimerControls,
                     onClose = {
                         if (navController.currentDestination?.route == Destinations.QuickSit) {
                             navController.popBackStack()
