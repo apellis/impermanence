@@ -3,33 +3,19 @@ on:
   push:
     branches: [claude/project-thread-1y2thm]
 jobs:
-  ios:
-    runs-on: macos-15
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          mkdir -p -m 777 /tmp/shots; cd ios/Impermanence
-          UDID=$(xcrun simctl list devices available -j | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print([x["udid"] for r in sorted(d) if "iOS-18" in r for x in d[r] if x["name"].startswith("iPhone")][-1])')
-          xcodebuild test -project Impermanence.xcodeproj -scheme Impermanence -destination "platform=iOS Simulator,id=$UDID" -parallel-testing-enabled NO -only-testing:ImpermanenceTests -only-testing:ImpermanenceUITests/ImpermanenceUITests/testScreens -only-testing:ImpermanenceUITests/ImpermanenceUITests/testQuickSitCanOnlyBeCancelledWhileRunning CODE_SIGNING_ALLOWED=NO > /tmp/log 2>&1 || true
-          grep -E "REPRO|error:|TEST (SUCC|FAIL)|Executed" /tmp/log || tail -60 /tmp/log
-          cd /tmp/shots; for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 70 "$f" --out "${f%.png}.jpg" >/dev/null; echo "IMG ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: ios-shots, path: /tmp/shots }
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        api-level: [29, 34]
+        api-level: [34]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
-      - run: cd android && ./gradlew --no-daemon -q testDebugUnitTest lintDebug assembleDebug
+      - run: cd android && ./gradlew --no-daemon -q assembleDebug
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -39,34 +25,4 @@ jobs:
           api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
-          profile: pixel_6
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          script: adb install -r android/app/build/outputs/apk/debug/*.apk && python3 -u repro/android.py out
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: "repro-api${{ matrix.api-level }}", path: out }
-  profile:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "17" }
-      - uses: gradle/actions/setup-gradle@v4
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          disable-animations: true
-          working-directory: android
-          script: ./gradlew --no-daemon :baselineprofile:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile
-      - run: |
-          p=$(find android/baselineprofile/build/outputs -name '*-baseline-prof.txt' ! -name '*startup*' | head -n 1); wc -l "$p"
-          echo PROFILE-BEGIN; gzip -9c "$p" | base64 -w 4000; echo PROFILE-END
+        

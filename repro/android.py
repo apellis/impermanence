@@ -16,6 +16,8 @@ def find(s,tries=8):
         ns=nodes()
         for t,d,c in ns:
             if s in (t,d): return c
+        for t,d,c in ns:
+            if t=='Wait': sh(f'input tap {c[0]} {c[1]}'); time.sleep(3); sh(f'am start -W -n {P}/.MainActivity')
         time.sleep(1)
     shot('missing'); raise SystemExit(f'not found {s}: {[(t,d) for t,d,_ in ns if t or d]}')
 def tap(s,n=1):
