@@ -403,7 +403,7 @@ enum ChimePlanner {
 
     // A queued AVAudioPlayer can disappear with the process. Leave the backup
     // in place until the last tick with margin for timer tolerance and removal.
-    static let handoffLead: TimeInterval = 0.35
+    static var handoffLead: TimeInterval = 0.35
 
     static func backupExclusions(handled: Set<String>, queued: [String: Date], now: Date) -> Set<String> {
         handled.union(queued.compactMap { id, at in
