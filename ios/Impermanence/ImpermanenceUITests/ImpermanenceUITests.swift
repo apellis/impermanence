@@ -71,6 +71,22 @@ final class ImpermanenceUITests: XCTestCase {
         XCTAssertFalse(app.navigationBars["New Day"].waitForExistence(timeout: 1))
     }
 
+    func snap(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).png"))
+    }
+
+    func testScreens() throws {
+        let app = launchApp()
+        XCTAssertTrue(app.buttons["Quick Sit"].waitForExistence(timeout: 5))
+        snap("ios-days")
+        openSeedDay(in: app)
+        XCTAssertTrue(app.buttons["Start or Resume Day"].waitForExistence(timeout: 5))
+        sleep(1); snap("ios-detail")
+        app.buttons["Start or Resume Day"].tap()
+        allowNotificationsIfAsked()
+        sleep(2); snap("ios-active")
+    }
+
     func testQuickSitCanOnlyBeCancelledWhileRunning() throws {
         let app = launchApp()
         let quickSitButton = app.buttons["Quick Sit"]
@@ -84,6 +100,9 @@ final class ImpermanenceUITests: XCTestCase {
         startButton.tap()
         allowNotificationsIfAsked()
 
+        sleep(2)
+        snap("ios-quicksit-running")
+        print("HIER-BEGIN\n" + app.debugDescription + "\nHIER-END")
         // While it runs: a live countdown, and Cancel is the only way out.
         XCTAssertTrue(app.staticTexts["Time remaining"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["Close"].exists)
