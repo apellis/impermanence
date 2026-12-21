@@ -1,7 +1,7 @@
 package com.neversink.impermanence.ui
 
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onFirst
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.neversink.impermanence.MainActivity
@@ -107,22 +106,23 @@ class ParityUxTest {
         composeRule.onNodeWithContentDescription("Quick Sit").performClick()
         composeRule.waitUntil(5_000) { hasNodeWithText("Quick Sit") }
 
-        composeRule.onNodeWithText("10 min").performScrollTo().performClick()
-        composeRule.onNodeWithText("Start").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("Set quick sit to 10 minutes").performClick()
+        composeRule.onNodeWithContentDescription("Set quick sit to 10 minutes").assertIsSelected()
+        composeRule.onNodeWithText("Start").performClick()
         composeRule.waitUntil(5_000) { hasNodeWithText("Cancel") }
 
-        composeRule.onNodeWithText("Time remaining").assertIsDisplayed()
+        composeRule.onNodeWithText("TIME REMAINING").assertIsDisplayed()
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
         composeRule.activityRule.scenario.recreate()
-        composeRule.waitUntil(15_000) { hasNodeWithText("Time remaining") }
-        composeRule.onNodeWithContentDescription("Close").assertIsNotEnabled()
+        composeRule.waitUntil(15_000) { hasNodeWithText("TIME REMAINING") }
+        composeRule.onNodeWithContentDescription("Close").assertDoesNotExist()
         composeRule.activityRule.scenario.onActivity { activity ->
             activity.onBackPressedDispatcher.onBackPressed()
         }
         composeRule.onNodeWithText("Quick Sit").assertIsDisplayed()
 
         composeRule.onNodeWithText("Cancel").performClick()
-        composeRule.waitUntil(5_000) { hasNodeWithText("Duration · 10 min") }
+        composeRule.waitUntil(5_000) { hasNodeWithText("10 min") }
         composeRule.onNodeWithContentDescription("Close").assertIsEnabled()
         composeRule.onNodeWithContentDescription("Close").performClick()
     }

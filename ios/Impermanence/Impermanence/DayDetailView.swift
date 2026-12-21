@@ -31,7 +31,7 @@ struct DayDetailView: View {
                     DayActiveView(day: $day)
                         .navigationTitle(day.name)
                         .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
+                            ToolbarItem(placement: .navigationBarTrailing) {
                                 Button("End Day") {
                                     // End first, so this view's onAppear
                                     // can't reopen the screen it is leaving.
@@ -43,6 +43,7 @@ struct DayDetailView: View {
                 }
             }
         .navigationTitle(day.name)
+        .paperScreen()
         .onAppear {
             // A day session resumed at launch reopens its active screen.
             if case .day(let s)? = BellEngine.shared.session, s.dayID == day.id {
@@ -62,63 +63,38 @@ struct DayDetailView: View {
     private var detailList: some View {
         let schedules = day.segmentStartEndTimes
 
-        return List {
-            Section(header: Text("Day Info")) {
-                Button {
-                    withAnimation(.none) {
-                        isPresentingActiveDay = true
-                    }
-                } label: {
-                    HStack {
-                        Label("Start or Resume Day", systemImage: "play.circle")
-                            .font(.headline)
-                            .foregroundColor(.accentColor)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .listRowSeparator(.hidden)
-
-                Label("\(TimeFormatting.formattedTime(from: schedules.first?.0 ?? day.startTimeAsDate, use24HourClock: use24HourClock))–\(TimeFormatting.formattedTime(from: schedules.last?.1 ?? day.startTimeAsDate, use24HourClock: use24HourClock))", systemImage: "clock")
-                    .listRowSeparator(.hidden)
-
+        let start = TimeFormatting.formattedTime(from: schedules.first?.0 ?? day.startTimeAsDate, use24HourClock: use24HourClock)
+        let end = TimeFormatting.formattedTime(from: schedules.last?.1 ?? day.startTimeAsDate, use24HourClock: use24HourClock)
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Label("Theme", systemImage: "paintpalette")
-                    Spacer()
-                    Text(day.theme.name)
-                        .padding(4)
-                        .foregroundColor(day.theme.accentColor)
-                        .background(day.theme.mainColor)
-                        .cornerRadius(4)
+                    Circle().fill(day.theme.mainColor).frame(width: 13, height: 13)
+                    Text(day.theme.name).paperLabel()
                 }
-                .accessibilityElement(children: .combine)
-                .listRowSeparator(.hidden)
-            }
-            .listSectionSeparator(.hidden)
-
-            Section(header: Text("Segments")) {
-                ForEach(day.segments.indices, id: \.self) { i in
-                    let segment = day.segments[i]
-                    let start = schedules[i].0
-                    let end = schedules[i].1
-                    SegmentCardView(segment: segment,
-                                    startTime: start,
-                                    endTime: end,
-                                    theme: day.theme,
+                Text("\(start) – \(end)")
+                    .font(.system(.title2, design: .serif))
+                    .padding(.vertical, 10)
+                Text("^[\(day.segments.count) segment](inflect: true) · Starts with ^[\(day.startBell.numRings) chime](inflect: true)")
+                    .font(.subheadline)
+                    .foregroundColor(Paper.muted)
+                Divider().padding(.top, 26)
+                Text("Schedule").paperLabel().padding(.vertical, 18)
+                ForEach(day.segments.indices, id: \.self) { index in
+                    let segment = day.segments[index]
+                    SegmentCardView(segment: segment, startTime: schedules[index].0, endTime: schedules[index].1,
                                     bell: segment.resolvedEndBell(defaultBell: day.defaultBell),
                                     use24HourClock: use24HourClock)
-                    .listRowSeparator(.hidden)
                 }
             }
-            .listSectionSeparator(.hidden)
+            .padding(22)
         }
-        .listStyle(.plain)
-        .listRowSeparator(.hidden, edges: .all)
-        .listSectionSeparator(.hidden, edges: .all)
-        .scrollContentBackground(.hidden)
+        .foregroundColor(Paper.ink)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button { isPresentingActiveDay = true } label: {
+                Label("Start or Resume Day", systemImage: "play.fill").paperAction()
+            }
+            .paperFooter()
+        }
         .toolbar {
             Button("Edit") {
                 editingDay = day

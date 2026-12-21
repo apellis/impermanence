@@ -34,8 +34,9 @@ struct AboutView: View {
                 Link("Privacy Policy", destination: privacyPolicyUrl)
             }
         }
+        .scrollContentBackground(.hidden)
+        .paperScreen()
         .navigationTitle("About Impermanence")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

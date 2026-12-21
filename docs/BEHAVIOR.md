@@ -87,8 +87,8 @@ it should and never when it shouldn't.
   can't be swiped down.
 - While it runs, the screen shows a live "Time remaining" countdown
   (`HH:MM:SS`) and progress ring. There is no "Ends around" time.
-  On Android the countdown and Cancel come first. Cancelling restores
-  the setup. Rotation preserves both the setup and the running timer.
+  Cancel is the only visible exit. Cancelling restores the setup.
+  On Android rotation preserves both the setup and the running timer.
 - When the sit completes, the screen closes and the end chimes ring out.
 - It resumes after the system ends the process, like a day session.
 
@@ -123,13 +123,27 @@ it should and never when it shouldn't.
   screens show a small headphones icon, so it's clear where bells will sound.
   On iOS bells play only in the headphones; Android's alarm stream also plays
   on the phone speaker. The icon explains this when tapped.
-- The app warns, on the timing screens, when something could still keep bells
-  from being heard: notifications or alarms disallowed, very low volume (under
-  a fifth), or (Android) battery optimization still on.
+- During timing, warn when a bell may be missed because volume is very low
+  (under a fifth), alarms are unavailable, or iOS backup notifications are off.
+  Android shows battery optimization and optional notification controls during
+  setup and day detail, before the session begins.
 - "Ring now" plays the manual bell immediately and is not part of the
   schedule.
 
 ## 2. Features (same experience, native presentation)
+
+- On Days, saved schedules come first, followed by New Day. Quick Sit
+  stays at the bottom. About is in Settings.
+- Quick Sit shows the duration, minute adjustments, a scrollable list of
+  presets and an expandable bell summary. While timing, the ring shows
+  elapsed progress, with time remaining inside. Battery optimization
+  alone gets an inline Review action on Android.
+- Day details and active days list each segment's start time. The next
+  start or the day end gives the end time. Screen readers announce the
+  full time range and bell count. Active days show the current segment
+  and remaining time first. Show past reveals earlier segments. Bell
+  controls stay available at the bottom.
+
 
 Each item below should exist on both platforms with the same name and
 meaning. Layout and navigation follow each platform's conventions.
@@ -137,7 +151,7 @@ meaning. Layout and navigation follow each platform's conventions.
 | Area | Expected behavior |
 | --- | --- |
 | Seed data | First launch creates "Opening Day" (18:00, 5 segments, orange) and "Full Day" (07:00, 22 segments, poppy). |
-| Days list | Shows each day's name and time range in its theme color; reorder and delete. Deleting removes the day at once and shows "“<name>” deleted" with Undo for 5 seconds (longer with a screen reader); Undo puts it back in the same place. After loading, an empty list says "No days yet. Tap New Day to begin." |
+| Days list | Shows the name and time range with a small marker in the day's theme color. Reorder and delete remain available. Deleting removes the day at once and shows "“<name>” deleted" with Undo for 5 seconds (longer with a screen reader); Undo puts it back in the same place. After loading, an empty list says "No days yet. Tap New Day to begin." |
 | Day detail | Start time and end time, theme, segments with times and chime counts, "Start or Resume Day", Edit. |
 | Active day | An "End Day" button ends timing, like leaving the screen. Ending is cheap: bells are tied to clock times, so starting the same day again resumes it with no confirmation. Status (Empty, Day queued, Now, Complete), current segment, time remaining, next bell time, schedule with the current segment highlighted, manual bell ("Ring now", sound, chimes). |
 | Editing | Name, start time, theme, default bell (which also sets the start and manual bells), segments (name, duration as minutes and seconds, custom or default bell; move by touch-and-hold drag, or with the screen reader's "Move up" and "Move down"; duplicate, placed right after the original; delete, which shows "“<name>” deleted", or "Segment deleted" for an unnamed one, with Undo for 5 seconds, putting it back in the same position). New segments: 15 min. A day needs a name and at least one segment; Add/Done stay disabled until it has both. On Android, rotating the device preserves the day draft. Leaving the editor with unsaved changes asks "Discard changes?" first. |
@@ -145,7 +159,7 @@ meaning. Layout and navigation follow each platform's conventions.
 | Settings | 24-hour clock (off), Loop days at midnight (on), Keep screen awake during active day (on), Import/Export Days. |
 | Keep screen awake | While a day is queued or running, if the setting is on. |
 | Import/export | Choose a file, validate it, then ask "Replace all days?" with the current and incoming day counts. Reject unsupported versions, empty plans, days without segments and missing timing information. Report success only after saving. JSON `{ "version": 1, "days": [ ... ] }` with integer seconds (see `docs/fixtures/*.json` `day` for one day). File name `impermanence-days-YYYY-MM-DD.json`. Import also accepts the iOS native array. Unknown themes become teal; bells are clamped to valid values. |
-| Themes | 16 named colors. Text is black, except white on indigo, magenta, navy, oxblood and purple. |
+| Themes | The 16 saved day colors appear as markers and in the editor. Paper uses warm light and dark surfaces, serif headings and countdowns, and a contrasting accent for actions. |
 | Time display | `h:mm AM` or `HH:mm`; a time that isn't on a whole minute adds seconds (`7:15:30 AM` or `07:15:30`). Countdowns are `HH:MM:SS`. |
 | Backup | The OS backup keeps days and settings; a running session and the bell log are never restored onto another device. |
 | Unreadable days file | Preserve and verify a copy before allowing the unreadable original to be replaced. Offer to save it. If export is cancelled or fails, keep the copy available in Settings under Recover Saved Days. |

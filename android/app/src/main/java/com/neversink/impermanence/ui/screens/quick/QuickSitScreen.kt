@@ -1,62 +1,79 @@
 package com.neversink.impermanence.ui.screens.quick
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.semantics.selected
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.neversink.impermanence.model.BellCatalog
 import com.neversink.impermanence.domain.session.TimingSession
+import com.neversink.impermanence.model.BellCatalog
 import com.neversink.impermanence.service.SessionEngine
 import com.neversink.impermanence.ui.components.BellHealthBanner
 import com.neversink.impermanence.ui.components.HeadphonesIndicator
+import com.neversink.impermanence.ui.components.PaperAction
+import com.neversink.impermanence.ui.components.PaperLabel
 import com.neversink.impermanence.util.LaunchedWhileStarted
-import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.delay
 import kotlin.math.ceil
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -127,103 +144,119 @@ fun QuickSitScreen(
     }
 
     val setupScroll = rememberScrollState()
-    val timerScroll = rememberScrollState()
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Quick Sit") },
+            CenterAlignedTopAppBar(
+                title = { Text("Quick Sit", style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
-                    IconButton(onClick = {
-                        onClose()
-                    }, enabled = !isRunning) {
-                        Icon(imageVector = Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close")
+                    if (!isRunning) {
+                        IconButton(onClick = onClose) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close")
+                        }
                     }
                 },
-                actions = { HeadphonesIndicator() },
-                colors = TopAppBarDefaults.topAppBarColors()
+                actions = { HeadphonesIndicator() }
             )
+        },
+        bottomBar = {
+            if (isRunning) PaperAction("Cancel", ::stopTimer, outlined = true)
+            else PaperAction("Start", ::startTimer, icon = Icons.Default.PlayArrow)
         }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .padding(16.dp)
-                .fillMaxSize()
-                .verticalScroll(if (isRunning) timerScroll else setupScroll),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize().padding(horizontal = 22.dp)) {
             if (isRunning) {
-                ProgressSection(totalSeconds = totalSeconds, secondsRemaining = secondsRemaining)
-                OutlinedButton(onClick = ::stopTimer, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                    Icon(imageVector = Icons.Default.Stop, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Cancel")
+                val available = maxHeight
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = available),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    ProgressSection(totalSeconds, secondsRemaining, available)
+                    BellHealthBanner(timing = true)
                 }
-                BellHealthBanner()
             } else {
-                BellHealthBanner()
-                DurationSection(
-                    minutes = minutes,
-                    onChange = { minutes = it.coerceIn(1, 180) },
-                    onStart = ::startTimer
-                )
-                BellSection(
-                    selectedBellId = selectedBellId,
-                    startChimes = startChimes,
-                    endChimes = endChimes,
-                    onSelectedBellChange = { selectedBellId = it },
-                    onStartChimesChange = { startChimes = it.coerceIn(1, 12) },
-                    onEndChimesChange = { endChimes = it.coerceIn(1, 12) }
-                )
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(setupScroll).padding(vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    DurationSection(minutes) { minutes = it.coerceIn(1, 180) }
+                    Column {
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth().clickable(
+                                onClickLabel = if (expanded) "Hide bell options" else "Change bell options"
+                            ) { expanded = !expanded }.padding(vertical = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (LocalDensity.current.fontScale > 1.25f) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(BellCatalog.soundFor(selectedBellId).name)
+                                    Text("$startChimes at start · $endChimes at end",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                Text(BellCatalog.soundFor(selectedBellId).name, Modifier.weight(1f))
+                                Text("$startChimes at start · $endChimes at end",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null)
+                        }
+                        if (expanded) {
+                            BellSection(selectedBellId, startChimes, endChimes,
+                                onSelectedBellChange = { selectedBellId = it },
+                                onStartChimesChange = { startChimes = it.coerceIn(1, 12) },
+                                onEndChimesChange = { endChimes = it.coerceIn(1, 12) })
+                        }
+                        HorizontalDivider()
+                    }
+                    BellHealthBanner()
+                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DurationSection(
-    minutes: Int,
-    onChange: (Int) -> Unit,
-    onStart: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Duration · $minutes min", style = MaterialTheme.typography.titleMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(-5, -1, +1, +5).forEach { delta ->
-                OutlinedButton(
-                    onClick = { onChange(minutes + delta) },
-                    enabled = if (delta > 0) minutes < 180 else minutes > 1,
-                    modifier = Modifier.semantics {
-                        contentDescription = if (delta > 0) "Add $delta minutes" else "Subtract ${-delta} minutes"
-                    }
-                ) {
-                    Text(if (delta > 0) "+$delta" else "$delta")
-                }
-            }
+private fun DurationSection(minutes: Int, onChange: (Int) -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) { PaperLabel("Duration") }
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        OutlinedIconButton(onClick = { onChange(minutes - 1) }, enabled = minutes > 1,
+            modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.Remove, "Subtract one minute")
         }
+        Text("$minutes min", Modifier.weight(1f).semantics {
+            customActions = listOf(
+                CustomAccessibilityAction("Subtract 5 minutes") { onChange(minutes - 5); true },
+                CustomAccessibilityAction("Add 5 minutes") { onChange(minutes + 5); true }
+            )
+        }, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+        OutlinedIconButton(onClick = { onChange(minutes + 1) }, enabled = minutes < 180,
+            modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Default.Add, "Add one minute")
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = ((maxWidth - 32.dp) / 5).coerceAtLeast(48.dp)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val presets = listOf(5, 10, 15, 20, 30, 45, 60, 75, 90)
-            items(presets.size) { index ->
-                val preset = presets[index]
-                AssistChip(
+            items(listOf(5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 150, 180)) { preset ->
+                val chosen = minutes == preset
+                val colors = MaterialTheme.colorScheme
+                Button(
                     onClick = { onChange(preset) },
-                    modifier = Modifier.semantics {
-                        selected = minutes == preset
+                    modifier = Modifier.widthIn(min = width).heightIn(min = 48.dp).semantics {
+                        selected = chosen
                         contentDescription = "Set quick sit to $preset minutes"
                     },
-                    label = { Text("${preset} min") },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = if (minutes == preset) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        labelColor = if (minutes == preset) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                )
+                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    shape = RoundedCornerShape(11.dp),
+                    colors = if (chosen) ButtonDefaults.buttonColors()
+                        else ButtonDefaults.buttonColors(colors.surfaceVariant, colors.onSurface)
+                ) { Text(preset.toString()) }
             }
-        }
-        Button(onClick = onStart) {
-            Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Start")
         }
     }
 }
@@ -238,9 +271,8 @@ private fun BellSection(
     onEndChimesChange: (Int) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Bell", style = MaterialTheme.typography.titleMedium)
         val bellOptions = BellCatalog.all
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (bellOptions.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(bellOptions.size) { index ->
                 val sound = bellOptions[index]
                 AssistChip(
@@ -277,26 +309,24 @@ private fun ChimeCount(label: String, count: Int, onChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun ProgressSection(totalSeconds: Int, secondsRemaining: Int) {
+private fun ProgressSection(totalSeconds: Int, secondsRemaining: Int, availableHeight: Dp) {
     val progress = if (totalSeconds == 0) 0f else 1f - secondsRemaining.toFloat() / totalSeconds
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    val diameter = (availableHeight - 20.dp).coerceIn(185.dp, 330.dp)
+    BoxWithConstraints(
+        Modifier.padding(vertical = 10.dp).widthIn(max = diameter).fillMaxWidth(0.92f).aspectRatio(1f),
+        contentAlignment = Alignment.Center
     ) {
-        CircularProgressIndicator(progress = { progress })
-        Spacer(modifier = Modifier.height(12.dp))
-        Text("Time remaining", style = MaterialTheme.typography.labelLarge)
-        Text(
-            String.format(
-                java.util.Locale.US,
-                "%02d:%02d:%02d",
-                secondsRemaining / 3600,
-                (secondsRemaining % 3600) / 60,
-                secondsRemaining % 60
-            ),
-            style = MaterialTheme.typography.headlineSmall
-        )
+        CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(),
+            strokeWidth = 3.dp, trackColor = MaterialTheme.colorScheme.outlineVariant)
+        val size = with(LocalDensity.current) { (maxWidth * 0.145f).toSp() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            PaperLabel("Time remaining")
+            Text(
+                String.format(java.util.Locale.US, "%02d:%02d:%02d", secondsRemaining / 3600,
+                    (secondsRemaining % 3600) / 60, secondsRemaining % 60),
+                style = MaterialTheme.typography.displayMedium.copy(fontSize = size, lineHeight = size * 1.2f),
+                maxLines = 1
+            )
+        }
     }
 }

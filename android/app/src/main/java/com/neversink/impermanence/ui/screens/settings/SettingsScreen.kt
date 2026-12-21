@@ -39,6 +39,7 @@ fun SettingsScreen(
     onUse24HourClockChanged: (Boolean) -> Unit,
     onLoopDaysChanged: (Boolean) -> Unit,
     onKeepScreenAwakeDuringDayChanged: (Boolean) -> Unit,
+    onAbout: () -> Unit,
     onImportDays: () -> Unit,
     onExportDays: () -> Unit,
     onRecoverDays: (() -> Unit)? = null,
@@ -105,6 +106,7 @@ fun SettingsScreen(
             ) {
                 Text(stringResource(R.string.export_days))
             }
+            androidx.compose.material3.TextButton(onClick = onAbout) { Text("About Impermanence") }
             if (onRecoverDays != null) {
                 OutlinedButton(onClick = onRecoverDays, modifier = Modifier.fillMaxWidth()) {
                     Text("Recover saved days")

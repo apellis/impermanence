@@ -39,6 +39,7 @@ struct ImpermanenceApp : App {
         WindowGroup {
             DaysView(days: $store.days, saveAction: saveDays)
                 .environmentObject(store)
+                .tint(Paper.accent)
                 .task {
                     await loadDays()
                 }

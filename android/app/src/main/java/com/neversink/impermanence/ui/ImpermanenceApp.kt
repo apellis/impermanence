@@ -84,6 +84,11 @@ private fun PopWhenMissing(isLoading: Boolean, pop: () -> Unit) {
 
 @Composable
 fun ImpermanenceApp(appContainer: AppContainer) {
+    ImpermanenceTheme { AppContent(appContainer) }
+}
+
+@Composable
+private fun AppContent(appContainer: AppContainer) {
     val navController = rememberNavController()
     val appViewModel: AppViewModel = viewModel(factory = AppViewModel.provideFactory(appContainer.dayRepository, appContainer.settingsRepository))
     val uiState by appViewModel.uiState.collectAsState()
@@ -239,134 +244,132 @@ fun ImpermanenceApp(appContainer: AppContainer) {
         }
     }
 
-    ImpermanenceTheme {
-        // Each screen's own Scaffold handles system bar insets; a second Scaffold here doubled them.
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            NavHost(
-                navController = navController,
-                startDestination = Destinations.Days,
-                modifier = Modifier.fillMaxSize()
-            ) {
-                composable(Destinations.Days) {
-                    DaysScreen(
-                        uiState = uiState,
-                        onDaySelected = { dayId -> navController.navigate("${Destinations.DayDetail}/${Uri.encode(dayId)}") },
-                        onQuickSit = { navController.navigate(Destinations.QuickSit) },
-                        onSettings = { navController.navigate(Destinations.Settings) },
-                        onAbout = { navController.navigate(Destinations.About) },
-                        onAddDay = { navController.navigate(Destinations.DayEdit) },
-                        onDeleteDay = appViewModel::deleteDay,
-                        onRestoreDay = appViewModel::restoreDay,
-                        onMoveDay = appViewModel::moveDay
-                    )
-                }
+    // Each screen's own Scaffold handles system bar insets; a second Scaffold here doubled them.
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        NavHost(
+            navController = navController,
+            startDestination = Destinations.Days,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            composable(Destinations.Days) {
+                DaysScreen(
+                    uiState = uiState,
+                    onDaySelected = { dayId -> navController.navigate("${Destinations.DayDetail}/${Uri.encode(dayId)}") },
+                    onQuickSit = { navController.navigate(Destinations.QuickSit) },
+                    onSettings = { navController.navigate(Destinations.Settings) },
+                    onAddDay = { navController.navigate(Destinations.DayEdit) },
+                    onDeleteDay = appViewModel::deleteDay,
+                    onRestoreDay = appViewModel::restoreDay,
+                    onMoveDay = appViewModel::moveDay
+                )
+            }
 
-                composable(
-                    route = "${Destinations.DayDetail}/{dayId}",
-                    arguments = listOf(navArgument("dayId") { type = NavType.StringType })
-                ) { backStackEntry ->
-                    val dayId = backStackEntry.arguments?.getString("dayId")
-                    val day = uiState.days.firstOrNull { it.id == dayId }
-                    if (day != null) {
-                        DayDetailScreen(
-                            day = day,
-                            use24HourClock = uiState.use24HourClock,
-                            onEdit = { navController.navigate("${Destinations.DayEdit}?dayId=${Uri.encode(day.id)}") },
-                            onStart = { navController.navigate("${Destinations.DayActive}/${Uri.encode(day.id)}") },
-                            onBack = { navController.popBackStack() }
-                        )
-                    } else {
-                        PopWhenMissing(isLoading = uiState.isLoading) { navController.popBackStack() }
-                    }
-                }
-
-                composable(
-                    route = "${Destinations.DayActive}/{dayId}",
-                    arguments = listOf(navArgument("dayId") { type = NavType.StringType })
-                ) { backStackEntry ->
-                    val dayId = backStackEntry.arguments?.getString("dayId")
-                    val day = uiState.days.firstOrNull { it.id == dayId }
-                    if (day != null) {
-                        DayActiveScreen(
-                            day = day,
-                            loopDays = uiState.loopDays,
-                            keepScreenAwakeDuringDay = uiState.keepScreenAwakeDuringDay,
-                            use24HourClock = uiState.use24HourClock,
-                            onExit = {
-                                if (navController.currentDestination?.route?.startsWith(Destinations.DayActive) == true) {
-                                    navController.popBackStack()
-                                }
-                            },
-                            onManualBellChange = appViewModel::updateDay
-                        )
-                    } else {
-                        PopWhenMissing(isLoading = uiState.isLoading) { navController.popBackStack() }
-                    }
-                }
-
-                composable(
-                    route = Destinations.DayEdit + "?dayId={dayId}",
-                    arguments = listOf(navArgument("dayId") {
-                        type = NavType.StringType
-                        defaultValue = ""
-                        nullable = true
-                    })
-                ) { backStackEntry ->
-                    val dayId = backStackEntry.arguments?.getString("dayId").orEmpty()
-                    val editingDay: Day? = uiState.days.firstOrNull { it.id == dayId }
-                    if (dayId.isNotEmpty() && editingDay == null) {
-                        PopWhenMissing(uiState.isLoading) { navController.popBackStack() }
-                        return@composable
-                    }
-                    DayEditScreen(
-                        existingDay = editingDay,
+            composable(
+                route = "${Destinations.DayDetail}/{dayId}",
+                arguments = listOf(navArgument("dayId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val dayId = backStackEntry.arguments?.getString("dayId")
+                val day = uiState.days.firstOrNull { it.id == dayId }
+                if (day != null) {
+                    DayDetailScreen(
+                        day = day,
                         use24HourClock = uiState.use24HourClock,
-                        onDismiss = { navController.popBackStack() },
-                        onSave = { day ->
-                            if (editingDay == null) {
-                                appViewModel.addDay(day)
-                            } else {
-                                appViewModel.updateDay(day)
-                            }
-                            navController.popBackStack()
-                        }
-                    )
-                }
-
-                composable(Destinations.QuickSit) {
-                    QuickSitScreen(
-                        onClose = {
-                            if (navController.currentDestination?.route == Destinations.QuickSit) {
-                                navController.popBackStack()
-                            }
-                        }
-                    )
-                }
-
-                composable(Destinations.Settings) {
-                    SettingsScreen(
-                        use24HourClock = uiState.use24HourClock,
-                        loopDays = uiState.loopDays,
-                        keepScreenAwakeDuringDay = uiState.keepScreenAwakeDuringDay,
-                        onUse24HourClockChanged = appViewModel::setUse24HourClock,
-                        onLoopDaysChanged = appViewModel::setLoopDays,
-                        onKeepScreenAwakeDuringDayChanged = appViewModel::setKeepScreenAwakeDuringDay,
-                        onImportDays = {
-                            importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        onRecoverDays = recoveryFile?.let {
-                            { saveUnreadableLauncher.launch("impermanence-unreadable-days.json") }
-                        },
-                        onExportDays = {
-                            exportLauncher.launch("impermanence-days-${LocalDate.now()}.json")
-                        },
+                        onEdit = { navController.navigate("${Destinations.DayEdit}?dayId=${Uri.encode(day.id)}") },
+                        onStart = { navController.navigate("${Destinations.DayActive}/${Uri.encode(day.id)}") },
                         onBack = { navController.popBackStack() }
                     )
+                } else {
+                    PopWhenMissing(isLoading = uiState.isLoading) { navController.popBackStack() }
                 }
+            }
 
-                composable(Destinations.About) {
-                    AboutScreen(onBack = { navController.popBackStack() })
+            composable(
+                route = "${Destinations.DayActive}/{dayId}",
+                arguments = listOf(navArgument("dayId") { type = NavType.StringType })
+            ) { backStackEntry ->
+                val dayId = backStackEntry.arguments?.getString("dayId")
+                val day = uiState.days.firstOrNull { it.id == dayId }
+                if (day != null) {
+                    DayActiveScreen(
+                        day = day,
+                        loopDays = uiState.loopDays,
+                        keepScreenAwakeDuringDay = uiState.keepScreenAwakeDuringDay,
+                        use24HourClock = uiState.use24HourClock,
+                        onExit = {
+                            if (navController.currentDestination?.route?.startsWith(Destinations.DayActive) == true) {
+                                navController.popBackStack()
+                            }
+                        },
+                        onManualBellChange = appViewModel::updateDay
+                    )
+                } else {
+                    PopWhenMissing(isLoading = uiState.isLoading) { navController.popBackStack() }
                 }
+            }
+
+            composable(
+                route = Destinations.DayEdit + "?dayId={dayId}",
+                arguments = listOf(navArgument("dayId") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                    nullable = true
+                })
+            ) { backStackEntry ->
+                val dayId = backStackEntry.arguments?.getString("dayId").orEmpty()
+                val editingDay: Day? = uiState.days.firstOrNull { it.id == dayId }
+                if (dayId.isNotEmpty() && editingDay == null) {
+                    PopWhenMissing(uiState.isLoading) { navController.popBackStack() }
+                    return@composable
+                }
+                DayEditScreen(
+                    existingDay = editingDay,
+                    use24HourClock = uiState.use24HourClock,
+                    onDismiss = { navController.popBackStack() },
+                    onSave = { day ->
+                        if (editingDay == null) {
+                            appViewModel.addDay(day)
+                        } else {
+                            appViewModel.updateDay(day)
+                        }
+                        navController.popBackStack()
+                    }
+                )
+            }
+
+            composable(Destinations.QuickSit) {
+                QuickSitScreen(
+                    onClose = {
+                        if (navController.currentDestination?.route == Destinations.QuickSit) {
+                            navController.popBackStack()
+                        }
+                    }
+                )
+            }
+
+            composable(Destinations.Settings) {
+                SettingsScreen(
+                    onAbout = { navController.navigate(Destinations.About) },
+                    use24HourClock = uiState.use24HourClock,
+                    loopDays = uiState.loopDays,
+                    keepScreenAwakeDuringDay = uiState.keepScreenAwakeDuringDay,
+                    onUse24HourClockChanged = appViewModel::setUse24HourClock,
+                    onLoopDaysChanged = appViewModel::setLoopDays,
+                    onKeepScreenAwakeDuringDayChanged = appViewModel::setKeepScreenAwakeDuringDay,
+                    onImportDays = {
+                        importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    onRecoverDays = recoveryFile?.let {
+                        { saveUnreadableLauncher.launch("impermanence-unreadable-days.json") }
+                    },
+                    onExportDays = {
+                        exportLauncher.launch("impermanence-days-${LocalDate.now()}.json")
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Destinations.About) {
+                AboutScreen(onBack = { navController.popBackStack() })
             }
         }
     }

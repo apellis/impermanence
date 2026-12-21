@@ -52,7 +52,8 @@ struct DayEditorSheet: View {
         NavigationStack {
             DayDetailEditView(day: $draft)
                 .navigationTitle(title)
-                .navigationBarTitleDisplayMode(.inline)
+                .scrollContentBackground(.hidden)
+                .paperScreen()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") {

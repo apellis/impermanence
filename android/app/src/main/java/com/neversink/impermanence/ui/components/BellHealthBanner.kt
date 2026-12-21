@@ -12,25 +12,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import com.neversink.impermanence.service.SessionEngine
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.neversink.impermanence.util.LaunchedWhileStarted
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -38,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import com.neversink.impermanence.R
 import com.neversink.impermanence.service.BellAlarmScheduler
+import com.neversink.impermanence.service.SessionEngine
+import com.neversink.impermanence.util.LaunchedWhileStarted
 import kotlinx.coroutines.delay
 
 /** Things on the device that would stop bells from being heard on time. */
@@ -70,7 +76,7 @@ data class BellHealth(
 
 /** Shows a warning card while something would keep bells from ringing, rechecked every two seconds. */
 @Composable
-fun BellHealthBanner(modifier: Modifier = Modifier) {
+fun BellHealthBanner(modifier: Modifier = Modifier, timing: Boolean = false) {
     val context = LocalContext.current
     var health by remember { mutableStateOf(BellHealth.check(context)) }
     LaunchedWhileStarted {
@@ -83,16 +89,29 @@ fun BellHealthBanner(modifier: Modifier = Modifier) {
     val mode by SessionEngine.alarmMode.collectAsState()
     val alarmDegraded = nextWake != null && (mode == null || mode == BellAlarmScheduler.Mode.INEXACT)
     if (!health.hasProblem && !alarmDegraded) return
+    val urgent = health.alarmVolumeOff || health.exactAlarmsOff || alarmDegraded
+    // Routine setup advice shouldn't follow the person through the entire sit.
+    // Muted alarms and a degraded wake-up path still appear immediately.
+    if (timing && !urgent) return
+    if (!urgent && !health.notificationsOff) {
+        Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Info, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Battery saver may delay bells.", Modifier.weight(1f).padding(start = 7.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { openBatteryOptimizationSettings(context) }) { Text("Review") }
+        }
+        return
+    }
     Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        color = if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (urgent) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite }
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val actionColors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)
+            val actionColors = ButtonDefaults.textButtonColors(contentColor = if (urgent) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary)
             if (health.alarmVolumeOff) {
                 Text(stringResource(R.string.warning_alarm_volume_off), style = MaterialTheme.typography.bodyMedium)
             }
@@ -112,13 +131,13 @@ fun BellHealthBanner(modifier: Modifier = Modifier) {
                     }) { Text(stringResource(R.string.warning_exact_alarms_action)) }
                 }
             }
-            if (health.batteryOptimized) {
+            if (!timing && health.batteryOptimized) {
                 Text(stringResource(R.string.warning_battery_optimized), style = MaterialTheme.typography.bodyMedium)
                 TextButton(colors = actionColors, onClick = { openBatteryOptimizationSettings(context) }) {
                     Text(stringResource(R.string.warning_battery_optimized_action))
                 }
             }
-            if (health.notificationsOff) {
+            if (!timing && health.notificationsOff) {
                 Text(stringResource(R.string.warning_notifications_off), style = MaterialTheme.typography.bodyMedium)
                 // Ask only on an explicit tap. After denial the system may suppress further prompts.
                 var requested by rememberSaveable { mutableStateOf(false) }
